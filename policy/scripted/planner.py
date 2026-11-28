@@ -503,6 +503,47 @@ class GoalEvidence:
         # ("both", "every") keep such parts instead (plan_goals)
         return wrist[0] if wrist else max(s for _, s in best)
 
+    def part_height(self, d: dict, top: float = 0.15, step: float = 0.005) -> float:
+        """How tall a goal part stands (metres), from its silhouette in the side cameras' change masks: the part is
+        gone from its start spot in the goal picture, so the changed pixels above its spot are the part itself. A
+        standing bolt is 60-120 mm, a nut on its flat 36-55, a lying nut 21-31, a washer 3-5. NaN when no side
+        camera sees the spot clearly (or the part does not move)."""
+        from . import geom
+        out = []
+        r_m = 0.5 * min(footprint(d), 0.05)
+        for name in ("left", "right"):
+            if name not in self.cams:
+                continue
+            T, f = self.cams[name]
+            du, dv = self.offsets.get(name, (0.0, 0.0))
+            hs = np.arange(0.0, top + 1e-9, step)
+            pts = np.array([[d["xy"][0], d["xy"][1], -0.187 + h] for h in hs])
+            uv, depth = geom.project(T, f, pts)
+            if (depth <= 0).any():
+                continue
+            m = self.masks[name]
+            col = []
+            for (u, v), z in zip(uv, depth):
+                u, v = u + du, v + dv
+                r = max(3.0, f * r_m / z)          # half-width of the part across the view
+                if not (r <= u < 640 - r and 2 <= v < 358):
+                    col.append(np.nan); continue
+                y0, y1, x0, x1 = int(v - 1), int(v + 2), int(u - r), int(u + r) + 1   # a thin row band
+                col.append(float(m[y0:y1, x0:x1].mean()))
+            col = np.asarray(col)
+            if np.isnan(col[:3]).any() or np.nanmax(col[:3]) < 0.3:
+                continue                      # the part's foot is not seen changing here
+            h, gap = 0.0, 0
+            for i, c in enumerate(col):
+                if c == c and c >= 0.3:
+                    h, gap = hs[i], 0
+                else:
+                    gap += 1
+                    if gap > 2:
+                        break
+            out.append(h)
+        return float(min(out)) if out else float("nan")
+
     def part_change(self, d: dict) -> float:
         r = 0.5 * footprint(d) + 0.004
         return self.change_at((d["xy"][0], d["xy"][1], -0.187 + 0.01), r)
@@ -647,7 +688,7 @@ def plan_goals(instruction: str, dets: list[dict], fixture_pose=None, goal_image
         _fill_seats(wants, slots, dets, ev, used, taken, instruction)
     for sl in slots:
         goals += sl
-    _swap_by_size(goals)
+    _swap_by_size(goals, ev)
     # a washer onto a standing bolt: seat None, on = the bolt's detection (skill_washer's goal)
     for g in goals:
         if g["seat"] == "on_bolt":
@@ -666,6 +707,7 @@ def plan_goals(instruction: str, dets: list[dict], fixture_pose=None, goal_image
     for g in goals:
         if g.get("on") == "washer" and wseat:
             g["seat"] = wseat
+    _swap_washer_bolt(goals, ev)
     return goals
 
 
@@ -687,7 +729,27 @@ def _fit_cost(d: dict, kind: str, seat: str) -> float:
     return float("nan")
 
 
-def _swap_by_size(goals: list[dict]) -> None:
+HEIGHT_MARGIN = 0.012
+
+
+def _height(ev, d) -> float:
+    if ev is None or not hasattr(ev, "part_height"):
+        return float("nan")
+    if "_h" not in d:
+        try:
+            d["_h"] = ev.part_height(d)
+        except Exception:  # pragma: no cover
+            d["_h"] = float("nan")
+    return d["_h"]
+
+
+def _taller(ev, a: dict, b: dict) -> bool:
+    """a stands clearly taller than b in the side cameras (NaN: unknown -> False)."""
+    ha, hb = _height(ev, a), _height(ev, b)
+    return ha == ha and hb == hb and ha > hb + HEIGHT_MARGIN
+
+
+def _swap_by_size(goals: list[dict], ev=None) -> None:
     """A bolt goal and a nut goal whose parts both read unsure of their kind (judged-like seed: the M16 bolt 56 x 29
     mm reads as a nut on its flat, the nut seen 31 x 27 mm as nothing): swap the parts when they fit the other
     goal's seat clearly better by size."""
@@ -700,6 +762,21 @@ def _swap_by_size(goals: list[dict]) -> None:
             now = _fit_cost(a["part"], "bolt", a["seat"]) + _fit_cost(b["part"], "nut", b["seat"])
             swp = _fit_cost(b["part"], "bolt", a["seat"]) + _fit_cost(a["part"], "nut", b["seat"])
             if swp == swp and now == now and swp < 0.8 * now:
+                a["part"], b["part"] = b["part"], a["part"]
+            # (no height tie-break here: a lying M16 is lower than a nut standing on its flat)
+
+
+def _swap_washer_bolt(goals: list[dict], ev) -> None:
+    """A washer goal and a bolt goal whose parts both read unsure (a washer half hidden, a bolt seen end-on): the
+    washer lies flat, the bolt stands or lies 16-30 mm high - if the washer goal's part stands clearly taller in the
+    side cameras than the bolt goal's, they are swapped."""
+    for a in goals:
+        for b in goals:
+            if a is b or a["kind"] != "washer" or b["kind"] != "bolt":
+                continue
+            if kind_scores(a["part"])["washer"] >= 1.0 or kind_scores(b["part"])["bolt"] >= 1.0:
+                continue
+            if _taller(ev, a["part"], b["part"]):
                 a["part"], b["part"] = b["part"], a["part"]
 
 

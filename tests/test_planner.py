@@ -413,3 +413,18 @@ def test_wording_order():
     assert [g["kind"] for g in goals] == ["washer", "bolt"]
     goals = planner.plan_goals("Put the longer bolt in the middle hole and the shorter one in the tray.", scene("bolt16", "bolt24"), FIX)
     assert [g["seat"] for g in goals] == ["bore_m24", "tray"]
+
+
+def test_washer_bolt_swap_by_height():
+    """h17 s0: a half-hidden washer (60 x 37 mm, no hole) and a bolt seen end-on (49 x 35 mm) both read as nuts; the
+    side cameras show which one stands taller - that is the bolt."""
+    SHAPES["washer_hidden"] = (0.060, 0.037, 0.0)
+    SHAPES["bolt_endon"] = (0.049, 0.035, 0.0)
+    ev = FakeEv({"bore_m30": 1.0}, ("washer_hidden", "bolt_endon"))
+    ev.seat_change = {"bore_m30": 1.0}
+    heights = {"washer_hidden": 0.010, "bolt_endon": 0.025}
+    ev.part_height = lambda d: heights[d["label"]]
+    instr = "Place the washer on the M30 bore and insert the bolt through the washer."
+    for order in (("washer_hidden", "bolt_endon"), ("bolt_endon", "washer_hidden")):
+        got = _targets(planner.plan_goals(instr, scene(*order), FIX, evidence=ev))
+        assert got == {("washer_hidden", "bore_m30"), ("bolt_endon", "bore_m30/through")}
