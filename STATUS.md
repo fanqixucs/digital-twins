@@ -1,4 +1,4 @@
-# Status (Sat 28 Nov, 14:10)
+# Status (Sat 28 Nov, 14:20)
 
 **In short:** the pipeline works end to end:
 1. the organisers' data trains on Modal
@@ -25,11 +25,13 @@ Timing is fine: ~0.2 s per call, ~23 s of the 60 s `/act` budget per attempt.
 | Who | On |
 |---|---|
 | **Emilija** (+ Claude) | Training, sim testing, Hugging Face upload, submissions. Next: stage 3 = real + sim data, as soon as the sim data exists |
-| **Devin** | A scripted demo generator in the organisers' sim. Output: a dataset in the **same format** as the organisers' data → `digital-twins-rc/rc-sim-demos`. In progress |
+| **Devin** | A scripted demo generator in the organisers' sim, in the **same format** as the organisers' data. First set `digital-twins-rc/rc-sim-demos-tray`: 33 episodes, 87% success, but built on the **older GitHub engine** (wrist view rotated 157.5°), so **don't train on it**. Regenerating with the newest pack → `digital-twins-rc/rc-sim-demos-tray-v2` |
 | **Teammate** | Researching the optimal policy file; trying approach 2 (from the Digital Twins channel); finding the minimal set of resources to generate the dataset. **Please sync with Devin's sim-data work so we don't build it twice** |
 
 ## Next
-1. Devin's first sim batch → **stage 3** (real + sim) → sim test.
+1. Devin's tray **v2** → **stage 3** (real + sim) → sim test. Ready and tested (merge → train on the merged set):
+   `modal run training/modal_train.py::merge_data --name rc-mix-v1 --sources "w3joe/reality-check-dataset@v3.0,digital-twins-rc/rc-sim-demos-tray-v2@v3.0"`
+   then `modal run --detach training/modal_train.py::train --tag stage3 --steps 3000 --init-from stage2 --mix rc-mix-v1`
 2. **Submit the first model that scores points.** (The pipeline test, run #40, is in.)
 3. Then repeat every hour: more/varied sim data → train → test → submit if better.
 
