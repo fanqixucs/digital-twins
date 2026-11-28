@@ -1,4 +1,4 @@
-# Status (Sat 28 Nov, 19:55)
+# Status (Sat 28 Nov, 21:00)
 
 ## Where we are
 - **Best leaderboard score: 13.00** (run #124, scripted policy).
@@ -8,6 +8,12 @@
 - **Main track: the camera-based scripted policy** (`policy/scripted/`). No AI model inside: cameras → geometry → planned arm motion.
 - **Everything is on `main`.** `main` = branch `emilija/scripted` + Mani's run-124 fixes (PR #5). `manifest.json` points at `policy.scripted.policy:ScriptedTray`.
 - **Why 13 and not more:** hidden tasks are 75% of the score, and most of them need **holes and hex pockets**, not the tray. That's the gap we're closing now.
+
+## 21:00: hole v3 + pocket v2 + planner v2 on `main`
+Leaderboard run #142 (previous main): **26.82** (tray 101, fixture 25, hidden 0 / 3.7 / 0 / 55).
+Hidden-style suite, eval profile, seeds 0-3, protective stops enforced: total **2807 → 3939 points**, 0 stops.
+Bores 5/16 → 15/16, pockets 13/16 → 16/16, washers-to-tray 0/4 → 2/4, smaller bolt 3/4 → 4/4; tray unchanged.
+Next: washer skills (Devin S3), swapped sizes (smaller part into a bigger seat), Qwen planner test, "never give up" retries.
 
 ## Now on `main` (Sat 19:55): planner + hole skill + pocket skill
 Local judged-settings tests, 4 seeds each (`main` before this → now):
