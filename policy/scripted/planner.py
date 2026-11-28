@@ -694,7 +694,7 @@ def plan_goals(instruction: str, dets: list[dict], fixture_pose=None, goal_image
             slots[i] = _plan_want(w, dets, fixture_pose, ev, used, taken, fallback, named, negated_kinds(instruction),
                                   prefer_compact_nut=nut_first and i == 0)
     if ev is not None:
-        _fill_seats(wants, slots, dets, ev, used, taken, instruction)
+        _fill_seats(wants, slots, dets, ev, used, taken, instruction, done)
     for sl in slots:
         goals += sl
     _swap_by_size(goals, ev)
@@ -808,7 +808,7 @@ def _swap_washer_bolt(goals: list[dict], ev) -> None:
                 a["part"], b["part"] = b["part"], a["part"]
 
 
-def _fill_seats(wants, slots, dets, ev, used: set, taken: set, instruction: str) -> None:
+def _fill_seats(wants, slots, dets, ev, used: set, taken: set, instruction: str, done=()) -> None:
     """The goal picture shows a hole / pocket filling that no goal targets (judged run #158: hex_m30 0.88, the nut
     on its flat taken for a bolt candidate, no nut goal): give it the best remaining part the goal picture shows
     moving - nut-like for a pocket, bolt-like (or the washer) for a hole. Never a part shown staying (a decoy, the
@@ -818,9 +818,13 @@ def _fill_seats(wants, slots, dets, ev, used: set, taken: set, instruction: str)
     if "only" in words:
         negated |= {"bolt", "nut", "washer"} - {w.kind for w in wants}
     targeted = set(taken) | {g["seat"] for sl in slots for g in sl if g.get("seat")}
+    washer_there = any(g["kind"] == "washer" for sl in slots for g in sl) or \
+        any(g.get("kind") == "washer" and g.get("seat") in BORES for g in done)
     for group, kind in ((POCKETS, "nut"), (BORES, "bolt")):
         if kind in negated:
             continue
+        if kind == "bolt" and not washer_there and any(w.on == "washer" for w in wants):
+            continue       # the bolt goes through a washer not seen yet (a finger hides it): wait for the washer
         if any(not slots[i] and w.kind == kind and (w.select is not None or w.size is not None)
                for i, w in enumerate(wants)):
             continue       # "the smaller bolt" left unconfirmed: the goal picture must not promote the other one

@@ -528,3 +528,15 @@ def test_washer_on_standing_bolt_is_done_after_one_placement():
     done = [{"kind": "washer", "seat": None}]
     assert planner.plan_goals(instr, scene("washer20", "bolt30"), FIX, done=done) == []
     assert planner.plan_goals("Put the washer over the upright bolt.", scene("washer33", "bolt30"), FIX, done=done) == []
+
+
+def test_bolt_through_unseen_washer_waits_even_with_goal_pictures():
+    """h17 s1/s3: the finger hides the washer at the first survey; the bolt must wait (no goal), never go into the
+    bare bore - not even through the filled-seat rule."""
+    ev = FakeEv(("bore_m24",), ("bolt24",))
+    ev.seat_change = {"bore_m24": 1.0}
+    for instr in ("Seat the bolt in the M24 hole through the washer.",
+                  "Put the washer over the M24 hole, then the bolt through the washer into the hole."):
+        assert planner.plan_goals(instr, scene("bolt24"), FIX, evidence=ev) == []
+        got = planner.plan_goals(instr, scene("bolt24"), FIX, evidence=ev, done=[{"kind": "washer", "seat": "bore_m24"}])
+        assert [(g["kind"], g["seat"], g.get("on")) for g in got] == [("bolt", "bore_m24", "washer")]

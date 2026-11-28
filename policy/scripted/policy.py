@@ -718,6 +718,11 @@ class ScriptedTray(Policy):
                 if self._try_stack_view(dets):
                     return
             goals = self._goal_copy(goals, dets)                       # goal-copy hook: the planner found nothing
+            if washer_stack and not any(g["kind"] == "washer" for g in goals) and \
+                    not any(g["kind"] == "washer" and g["seat"] in planner.BORES for g in self.done_goals):
+                # "the bolt through the washer": never a bolt into the bare bore while the washer is unseen (a finger
+                # can hide it at the first survey, h17 s1-s3) - the stack look / next survey finds it first
+                goals = [g for g in goals if not (g["kind"] == "bolt" and g["seat"] in planner.BORES)]
             if self.placed >= MAX_GOALS:
                 goals = []
             self.track = [g["part"]["xy"] for g in goals] + self.track[:6]
