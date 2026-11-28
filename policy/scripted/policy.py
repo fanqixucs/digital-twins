@@ -21,7 +21,7 @@ from PIL import Image
 
 from rc_sdk.policy import Policy
 
-from . import geom, ik, motion, perception
+from . import geom, ik, motion, perception, planner
 
 try:
     from twin import EMPTY_GRIPPER, plan_in_twin
@@ -173,8 +173,12 @@ class ScriptedTray(Policy):
         self.looks = []
         self.look_q = None
         self.cands = []
+        self.measured = None
         self.memo = None
         self.log: list[str] = []
+        self.evidence = None       # planner.GoalEvidence from the step-0 vs goal images
+        self.n_goals = None        # goals planned at the first survey
+        self.placed = 0
 
     def load(self) -> None:
         geom.G()                       # read geometry.json once
@@ -297,6 +301,25 @@ class ScriptedTray(Policy):
             self._push(r, 1.0)
         return True
 
+    @staticmethod
+    def _fmt(t) -> dict | None:
+        return None if t is None else {k: (round(v, 3) if isinstance(v, float) else v) for k, v in t.items() if k in ('xy', 'length', 'width', 'hole')}
+
+    # seat name -> skill(policy, goal, obs, joints); teammates register hole / pocket skills here
+    SEAT_SKILLS: dict = {}
+
+    TWIN_GOALS = {("bolt", "bore_m16"), ("nut", "hex_m30")}   # what the twin's fixture plan does (public task 2)
+
+    def _plan_seat(self, goal, obs, joints, text, goals=()) -> None:
+        """A hole / pocket goal: a registered skill for the seat, else the twin's fixture path - only when the plan is
+        the public fixture task's (the twin always inserts the shorter bolt and the M30 nut: elsewhere a decoy)."""
+        skill = self.SEAT_SKILLS.get(goal["seat"])
+        if skill is not None:
+            skill(self, goal, obs, joints); return
+        if plan_in_twin is not None and {(g["kind"], g["seat"]) for g in goals} <= self.TWIN_GOALS:
+            self._plan_fixture(obs, joints); return
+        self._say(f"no skill for {goal['seat']}; holding still"); self.phase = "done"
+
     def _plan_fixture(self, obs, joints) -> None:
         dets = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints)
         parts = fixture_parts(dets)
@@ -348,30 +371,58 @@ class ScriptedTray(Policy):
             (x, y, yaw), score = perception.fit_fixture(_rgb(obs["images"]["wrist"]), joints)
             self.fixture = (x, y, yaw)
             self._say(f"fixture at ({x:.3f}, {y:.3f}) yaw {math.degrees(yaw):.1f} deg (fit {score:.3f}, {time.time()-t0:.1f}s)")
+            try:   # the goal views: same cameras, arm at home, only the goal parts moved
+                cams = {k: _rgb(v) for k, v in (obs.get("images") or {}).items()}
+                goal = {k: _rgb(v) for k, v in (obs.get("goal") or {}).items()}
+                if goal:
+                    self.evidence = planner.GoalEvidence.from_images(cams, goal, joints, self.fixture)
+                    self._say("goal seats changed: " + str({k: round(v, 2) for k, v in self.evidence.seat_change.items() if v > 0.1}))
+            except Exception as exc:  # evidence is optional
+                self._say(f"goal evidence failed: {exc!r}"); self.evidence = None
             self._push(motion.joint_path(self.cmd, perception.SURVEY_Q), 1.0); self._hold(6, 1.0)
             self.phase = "survey"
         elif self.phase == "survey":
-            if np.abs(joints - np.asarray(perception.SURVEY_Q)).max() > 0.01:
-                self._hold(4); return
             text = (obs.get("instruction") or "").lower()
+            if self.measured is not None:       # back from the close-ups: plan with the measured sizes
+                dets, self.measured = self.measured, None
+            else:
+                if np.abs(joints - np.asarray(perception.SURVEY_Q)).max() > 0.01:
+                    self._hold(4); return
+                dets = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints)
+                bolts = [d for d in dets if d["hole"] <= 0.05 and d["length"] > 0.025]
+                if len(bolts) > 1 and any(w in text + " " for w in SIZE_WORDS):
+                    # survey sizes are unreliable far from the camera: measure each bolt-like part close up first
+                    self.cands, self.looks = dets, list(bolts)
+                    self._say(f"survey: {len(dets)} parts, {len(bolts)} bolt candidates; measuring close up")
+                    if self._next_look():
+                        self.phase = "measure"; return
+            goals = planner.plan_goals(text, dets, self.fixture, evidence=self.evidence)
+            if self.n_goals is None:
+                self.n_goals = len(goals)
+            self._say(f"plan ({self.placed}/{self.n_goals} placed): {planner.describe(goals)}")
+            if goals and self.placed < self.n_goals and goals[0]["seat"] != "tray":
+                self._plan_seat(goals[0], obs, joints, text, goals); return
+            if goals and self.placed < self.n_goals:
+                if self.todo is None:
+                    self.todo = ["planned"] * self.n_goals
+                self.target = goals[0]["part"]
+                self._say(f"survey: {len(dets)} parts; target {self._fmt(self.target)} -> tray")
+                if not self._plan_pick(joints):
+                    self._say("no pick plan; holding"); self.phase = "done"; return
+                self.attempts += 1
+                self.phase = "check"
+                return
+            if self.n_goals and self.placed >= self.n_goals:
+                self.phase = "done"; return
+            # the planner found nothing: the previous word-matching path
             if "tray" not in text:
                 if plan_in_twin is not None and ("hole" in text or "pocket" in text):
                     self._plan_fixture(obs, joints); return
                 self._say(f"not a tray task ({text[:60]!r}); holding still"); self.phase = "done"; return
-            if self.todo is None:
-                self.todo = _kinds(text)
+            if self.todo is None or "planned" in self.todo:
+                self.todo = _kinds(text)[: len(self.todo)] if self.todo else _kinds(text)
             if not self.todo:
                 self.phase = "done"; return
-            dets = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints)
-            pool = _pool(dets, self.todo[0]) if dets else []
-            if self.todo[0] == "bolt":   # survey sizes are unreliable: measure anything bolt-like, classify after
-                pool = [d for d in dets if d["hole"] <= 0.05 and d["length"] > 0.025]
-            if len(pool) > 1 and any(w in text + " " for w in SIZE_WORDS):
-                # sizes from the survey are unreliable far from the camera: measure each candidate close up first
-                self.cands, self.looks = pool, list(pool)
-                self._say(f"survey: {len(dets)} parts, {len(pool)} {self.todo[0]} candidates; measuring close up")
-                if self._next_look():
-                    self.phase = "measure"; return
             self.target = choose_target(dets, text, self.todo[0], self._tray_xy())
             self._pick_target(text, dets, joints)
         elif self.phase == "measure":
@@ -387,15 +438,14 @@ class ScriptedTray(Policy):
                 d.update(xy=b["xy"], length=length, width=b["width"], axis_yaw=b["axis_yaw"], head_yaw=b["head_yaw"])
             if self._next_look():
                 return
-            text = (obs.get("instruction") or "").lower()
-            self.target = choose_target(self.cands, text, self.todo[0], self._tray_xy())
-            self._pick_target(text, self.cands, joints)
+            self.measured = self.cands
+            self.phase = "survey"
         elif self.phase == "check":
             if HELD[0] < grip < HELD[1]:
                 self._say(f"grasp ok (gripper {grip:.2f}); placing")
                 if not self._plan_place():
                     self._say("place plan failed"); self.phase = "done"; return
-                self.todo.pop(0); self.attempts = 0; self.blocked = False
+                self.todo.pop(0); self.attempts = 0; self.blocked = False; self.placed += 1
                 if self.todo:                         # e.g. "the bolt and the washer": back to the survey for the next one
                     self._push(motion.joint_path(self._last_q(), perception.SURVEY_Q), 1.0); self._hold(6, 1.0)
                     self.phase = "survey"
