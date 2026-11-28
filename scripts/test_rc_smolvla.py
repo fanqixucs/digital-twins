@@ -12,11 +12,15 @@ from policy.rc_smolvla import JOINT_LIMITS, RCSmolVLA
 
 class RCSmolVLATest(unittest.TestCase):
     def setUp(self):
-        # These tests cover chunking / re-planning / validation logic, so the safety layer is switched off here;
-        # SafetyLayerTest below covers it.
-        unsafe = patch("policy.rc_smolvla.limit_step", side_effect=lambda q, d: (np.asarray(d, dtype=float), True))
-        unsafe.start()
-        self.addCleanup(unsafe.stop)
+        # These tests cover chunking, re-planning and validation without the safety layer.
+        for name, result in (
+            ("limit_step", lambda q, d: (d, True)),
+            ("cap_target_gap", lambda q, d, p: (d, False)),
+            ("recover_target", lambda q, t, d: None),
+        ):
+            guard = patch(f"policy.rc_smolvla.{name}", side_effect=result)
+            guard.start()
+            self.addCleanup(guard.stop)
         with patch.dict(os.environ, {"RC_ACTIONS_PER_CALL": "10"}):
             self.policy = RCSmolVLA()
         self.policy.policy = Mock()
@@ -95,10 +99,6 @@ class RCSmolVLATest(unittest.TestCase):
                 self.assertEqual(len(self.policy.act(self.observation(episode_id=value))["actions"]), expected)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SafetyLayerTest(unittest.TestCase):
     """policy/safety.py keeps steps inside contestants/SAFETY.md (protective stops end a repetition)."""
 
@@ -129,3 +129,59 @@ class SafetyLayerTest(unittest.TestCase):
             nxt = target + np.array(action["values"])
             self.assertLessEqual(np.linalg.norm(self.s.flange(nxt) - self.s.flange(target)) / self.s.DT, 0.6)
             target = nxt
+
+    def test_gap_caps_chunk_and_preserves_small_moves(self):
+        from policy.rc_smolvla import _make_chunk
+        small = np.tile([*self.home, 1.0], (10, 1))
+        small[:, 0] += 0.005
+        self.assertEqual(len(_make_chunk(small, self.home, 10)), 10)
+
+        large = small.copy()
+        large[:, 0] += 1.0
+        actions = _make_chunk(large, self.home, 10)
+        self.assertTrue(0 < len(actions) < 10)
+        target = self.home.copy()
+        for action in actions:
+            target += action["values"]
+            self.assertLessEqual(np.linalg.norm(self.s.flange(target) - self.s.flange(self.home)),
+                                 self.s.MAX_FLANGE_GAP)
+
+    def test_outside_soft_margin_cannot_step_farther_out(self):
+        q = self.home.copy()
+        q[2] = self.s.J3_RANGE[0] + 0.02
+        self.assertFalse(self.s.limit_step(q, [0, 0, -0.05, 0, 0, 0])[1])
+        self.assertTrue(self.s.limit_step(q, [0, 0, 0.05, 0, 0, 0])[1])
+
+    def test_acknowledged_prefix_and_recovery_from_lag(self):
+        policy = RCSmolVLA()
+        policy.policy = Mock()
+        scripted = Mock(return_value=[
+            {"type": "joint_delta", "values": [0.0, 0.0, 0.0, 0.0, 0.0, 0.05], "gripper": 1.0},
+            {"type": "joint_delta", "values": [0.0, 0.0, 0.0, 0.0, 0.0, 0.05], "gripper": 1.0},
+        ])
+        policy._predict = scripted
+
+        def obs(step, q, episode="test"):
+            return {"episode_id": episode, "step": step, "proprio": {"joint_pos": q, "gripper": 0.4}}
+
+        policy.act(obs(0, self.home))
+        policy.act(obs(1, self.home))
+        commanded = self.home + [0, 0, 0, 0, 0, 0.05]
+        np.testing.assert_allclose(scripted.call_args.args[2], commanded)
+
+        lagging = self.home + [0, -0.1, 0, 0, 0, 0]
+        commanded = commanded + [0, 0, 0, 0, 0, 0.05]
+        actions = policy.act(obs(2, lagging))["actions"]
+        self.assertEqual(scripted.call_count, 2)
+        self.assertEqual(len(actions), 1)
+        self.assertEqual(actions[0]["gripper"], 0.4)
+        flange = self.s.flange
+        self.assertLess(np.linalg.norm(flange(commanded + actions[0]["values"]) - flange(lagging)),
+                        np.linalg.norm(flange(commanded) - flange(lagging)))
+
+        policy.act(obs(0, lagging, episode="new"))
+        np.testing.assert_allclose(scripted.call_args.args[2], lagging)
+
+
+if __name__ == "__main__":
+    unittest.main()

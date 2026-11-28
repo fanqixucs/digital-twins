@@ -22,6 +22,7 @@ _ALPHA = (math.pi / 2, 0.0, 0.0, math.pi / 2, -math.pi / 2, 0.0)
 HOME_Q = (-2.932028, -1.278959, -2.076159, -1.365526, 1.570474, 0.615173307)
 DT = 0.05                       # one control step
 MAX_FLANGE_SPEED = 0.45         # m/s; the stop is at 0.6, the engine checks every 5 ms substep
+MAX_FLANGE_GAP = 0.03           # m between measured flange and estimated commanded flange
 BOX = {"z_min": -0.20, "y_max": 0.45, "y_min": -0.60, "x_min": -0.50, "x_max": 0.95}
 BOX_MARGIN = 0.03               # m
 J1_RANGE = (HOME_Q[0] - math.radians(90.0), HOME_Q[0] + math.radians(90.0))
@@ -56,15 +57,17 @@ def flange(q) -> np.ndarray:
 
 def inside(q) -> bool:
     """True if q keeps every joint origin inside the box and J1/J3 inside their ranges, with margins."""
-    if not (J1_RANGE[0] + JOINT_MARGIN <= q[0] <= J1_RANGE[1] - JOINT_MARGIN):
-        return False
-    if not (J3_RANGE[0] + JOINT_MARGIN <= q[2] <= J3_RANGE[1] - JOINT_MARGIN):
-        return False
-    p = joint_origins(q)
+    return bool((_clearance(q, joint_origins(q)) >= 0).all())
+
+
+def _clearance(q, p):
     m = BOX_MARGIN
-    return bool((p[:, 2] >= BOX["z_min"] + m).all() and (p[:, 1] <= BOX["y_max"] - m).all()
-                and (p[:, 1] >= BOX["y_min"] + m).all() and (p[:, 0] >= BOX["x_min"] + m).all()
-                and (p[:, 0] <= BOX["x_max"] - m).all())
+    x, y, z = p.T
+    return np.array([z.min() - (BOX["z_min"] + m), (BOX["y_max"] - m) - y.max(),
+                     y.min() - (BOX["y_min"] + m), x.min() - (BOX["x_min"] + m),
+                     (BOX["x_max"] - m) - x.max(),
+                     q[0] - (J1_RANGE[0] + JOINT_MARGIN), (J1_RANGE[1] - JOINT_MARGIN) - q[0],
+                     q[2] - (J3_RANGE[0] + JOINT_MARGIN), (J3_RANGE[1] - JOINT_MARGIN) - q[2]])
 
 
 def limit_step(q, delta):
@@ -72,12 +75,40 @@ def limit_step(q, delta):
     box / joint ranges. Returns (safe_delta, ok); ok is False when the step had to be dropped."""
     q = np.asarray(q, dtype=float)
     delta = np.asarray(delta, dtype=float)
-    p0 = flange(q)
-    for _ in range(3):  # the map is nonlinear: shrink until it fits
-        travel = float(np.linalg.norm(flange(q + delta) - p0))
-        if travel <= MAX_FLANGE_SPEED * DT or travel == 0.0:
+    origins = joint_origins(q)
+    minimum = np.minimum(_clearance(q, origins), 0.0)
+    for _ in range(4):
+        end = q + delta
+        end_origins = joint_origins(end)
+        travel = np.linalg.norm(end_origins[-1] - origins[-1])
+        if travel <= MAX_FLANGE_SPEED * DT:
+            if (_clearance(end, end_origins) >= minimum).all():
+                return delta, True
             break
         delta = delta * (0.97 * MAX_FLANGE_SPEED * DT / travel)
-    if inside(q) and not inside(q + delta):  # never step from inside the limits to outside them
-        return np.zeros(6), False
-    return delta, True
+    return np.zeros_like(delta), False
+
+
+def cap_target_gap(commanded, delta, measured_flange):
+    """Return a shortened step and whether to end the chunk for fresh proprioception."""
+    if np.linalg.norm(flange(commanded + delta) - measured_flange) <= MAX_FLANGE_GAP:
+        return delta, False
+    for _ in range(5):
+        delta = delta * 0.5
+        if np.linalg.norm(flange(commanded + delta) - measured_flange) <= MAX_FLANGE_GAP:
+            safe_delta, ok = limit_step(commanded, delta)
+            if ok and np.linalg.norm(flange(commanded + safe_delta) - measured_flange) <= MAX_FLANGE_GAP:
+                return safe_delta, True
+    return np.zeros_like(delta), True
+
+
+def recover_target(measured, commanded, max_joint_delta):
+    """When the flange lags beyond the gap, move the accumulated command back toward the arm."""
+    measured_flange = flange(measured)
+    gap = np.linalg.norm(flange(commanded) - measured_flange)
+    if gap <= MAX_FLANGE_GAP:
+        return None
+    delta, ok = limit_step(commanded, np.clip(measured - commanded, -max_joint_delta, max_joint_delta))
+    if not ok or np.linalg.norm(flange(commanded + delta) - measured_flange) >= gap:
+        return np.zeros_like(delta)
+    return delta
