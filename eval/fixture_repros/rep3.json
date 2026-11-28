@@ -1,0 +1,65 @@
+{
+  "schema": "fixture-repro-v1",
+  "task": "bolt_and_nut_to_fixture",
+  "instruction": "Put the smaller bolt in the hole that matches its size and the nut in the hex pocket that matches its size.",
+  "visual_seed": 0,
+  "assumptions": [
+    "Fixture xy/yaw and part xy are policy estimates from judged logs, used as approximate physical coordinates; they are not ground truth.",
+    "Judged seed, room, light, camera jitter, instruction wording and clutter poses are unavailable. Room is selected by the runner; public visual seed 0 is an explicit surrogate.",
+    "Unlogged clutter is omitted. The large M24 bolt remains the official task decoy.",
+    "Unknown part yaw and tilt values below are explicit surrogate choices. No policy observations or decisions are mocked."
+  ],
+  "rep": 3,
+  "fixture": {
+    "xy": [
+      0.613,
+      0.042
+    ],
+    "yaw_deg": -74.7
+  },
+  "parts": {
+    "small_bolt": {
+      "xy": [
+        0.722,
+        -0.09
+      ],
+      "yaw_deg": -48,
+      "pose": "leaning",
+      "lean_over_deg": 5.5
+    },
+    "large_bolt": {
+      "xy": [
+        0.61,
+        -0.31
+      ],
+      "yaw_deg": 0,
+      "pose": "lying"
+    },
+    "nut": {
+      "xy": [
+        0.79,
+        -0.203
+      ],
+      "yaw_deg": -22.5,
+      "pose": "lying"
+    }
+  },
+  "source": {
+    "runs": [
+      142,
+      158
+    ],
+    "urls": [
+      "https://www.aiengine.exchange/sessions/045d4495-f69a-4c4a-bd6c-91b3394e84c3/policy/142",
+      "https://www.aiengine.exchange/sessions/045d4495-f69a-4c4a-bd6c-91b3394e84c3/policy/158"
+    ],
+    "primary_run": 158,
+    "excerpts": [
+      "[scripted] fixture at (0.613, 0.042) yaw -74.7 deg",
+      "[scripted] plan (0/2 placed): bolt M16 @(0.722,-0.090) -> bore_m16; nut M30 @(0.790,-0.203) -> hex_m30",
+      "holding upright",
+      "laying down"
+    ]
+  },
+  "pose_notes": "Lean contact is constructed by the engine at the nearest valid face coordinate to the logged xy, 5.5 degrees past tip-over. Logged -48 degree apparent bolt axis is not imposed on the physically constrained lean. Nut yaw uses the later close-up flat estimate, which may differ from initial yaw."
+}

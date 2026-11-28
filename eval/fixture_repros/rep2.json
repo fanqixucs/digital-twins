@@ -1,0 +1,64 @@
+{
+  "schema": "fixture-repro-v1",
+  "task": "bolt_and_nut_to_fixture",
+  "instruction": "Put the smaller bolt in the hole that matches its size and the nut in the hex pocket that matches its size.",
+  "visual_seed": 0,
+  "assumptions": [
+    "Fixture xy/yaw and part xy are policy estimates from judged logs, used as approximate physical coordinates; they are not ground truth.",
+    "Judged seed, room, light, camera jitter, instruction wording and clutter poses are unavailable. Room is selected by the runner; public visual seed 0 is an explicit surrogate.",
+    "Unlogged clutter is omitted. The large M24 bolt remains the official task decoy.",
+    "Unknown part yaw and tilt values below are explicit surrogate choices. No policy observations or decisions are mocked."
+  ],
+  "rep": 2,
+  "fixture": {
+    "xy": [
+      0.589,
+      -0.014
+    ],
+    "yaw_deg": -108.1
+  },
+  "parts": {
+    "small_bolt": {
+      "xy": [
+        0.62,
+        -0.46
+      ],
+      "yaw_deg": -4,
+      "pose": "lying"
+    },
+    "large_bolt": {
+      "xy": [
+        0.582,
+        -0.321
+      ],
+      "yaw_deg": 0,
+      "pose": "lying"
+    },
+    "nut": {
+      "xy": [
+        0.8,
+        -0.227
+      ],
+      "yaw_deg": 0,
+      "pose": "on_edge"
+    }
+  },
+  "source": {
+    "runs": [
+      142,
+      158
+    ],
+    "urls": [
+      "https://www.aiengine.exchange/sessions/045d4495-f69a-4c4a-bd6c-91b3394e84c3/policy/142",
+      "https://www.aiengine.exchange/sessions/045d4495-f69a-4c4a-bd6c-91b3394e84c3/policy/158"
+    ],
+    "primary_run": 158,
+    "excerpts": [
+      "[scripted] fixture at (0.589, -0.014) yaw -108.1 deg",
+      "[scripted] close-up [0.8, -0.227]: length 0.048 -> 0.046",
+      "[scripted] plan (0/1 placed): bolt M16 @(0.620,-0.460) -> bore_m16",
+      "[scripted] plan (1/1 placed): (none)"
+    ]
+  },
+  "pose_notes": "Nut on edge per user; nut/decoy yaw unavailable. Bolt yaw uses the logged survey head direction."
+}
