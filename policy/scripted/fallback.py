@@ -221,6 +221,7 @@ def step(p, obs, joints) -> None:
     elif p.phase == "fb_survey":
         if np.abs(joints - np.asarray(perception.SURVEY_Q)).max() > 0.01:
             p._hold(4); return
-        if p.fb.pop("to_planner", False):
+        fb = p.fb or {}                      # None when a skill gave up before the fallback ever ran
+        if fb.pop("to_planner", False):
             p.phase = "survey"; return
-        engage(p, obs, joints, p.fb.get("goal"))
+        engage(p, obs, joints, fb.get("goal"))
