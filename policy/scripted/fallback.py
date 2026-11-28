@@ -140,6 +140,9 @@ def engage(p, obs, joints) -> None:
     while fb["jobs"]:
         job = fb["jobs"][0]
         det = pick(dets, job, anchors)
+        if det is not None and _stays(p, det):
+            p._say(f"fallback: {job['kind']} at {np.round(det['xy'], 3).tolist()} does not move in the goal images; skipping")
+            det = None
         if det is not None and fb["tries"] < MAX_TRIES:
             seat = seat_for(job, det)
             p.target, fb["seat"] = det, seat
@@ -154,6 +157,14 @@ def engage(p, obs, joints) -> None:
             p._say(f"fallback: skip {job} ({'ambiguous / not seen' if det is None else 'no plan'})")
         fb["jobs"].pop(0); fb["tries"] = 0
     p.phase = "done"
+
+
+def _stays(p, det) -> bool:
+    """The goal images show this part where it is now (planner.GoalEvidence): it is not one to move."""
+    from .planner import STAYS
+    ev = getattr(p, "evidence", None)
+    change = ev.part_change(det) if ev is not None else float("nan")
+    return change == change and change < STAYS
 
 
 def _place(p) -> bool:
