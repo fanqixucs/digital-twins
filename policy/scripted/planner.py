@@ -107,6 +107,16 @@ _STANDING_RE = re.compile(r"\b(?:upright|standing|stand(?:s|ing)?\b|on its head|
                           r"on end|head first)")
 
 
+def negated_kinds(text: str) -> set[str]:
+    """Kinds the instruction says to leave alone ("leave the nuts", "not the washer", "without the bolts")."""
+    t = " " + (text or "").lower().replace("’", "'") + " "
+    out = set()
+    for m in _PART_RE.finditer(t):
+        if _NEG_RE.search(t[max(0, m.start() - 30): m.start()]):
+            out.add(_KIND_WORDS[m.group("kind")])
+    return out - {"any"}
+
+
 def parse_instruction(text: str) -> list[Want]:
     """Wants in execution order. Never raises; returns [] when no part kind is named."""
     t = " " + (text or "").lower().replace("’", "'") + " "
@@ -472,7 +482,10 @@ def plan_goals(instruction: str, dets: list[dict], fixture_pose=None, goal_image
     if not wants:
         return _from_evidence(dets, ev, taken, len(done))
     wants = _remaining(wants, list(done))
-    named = {w.kind for w in wants}
+    # kinds the text names to move, plus kinds it excludes ("leave the nuts"): a fallback never takes either
+    named = {w.kind for w in wants} | negated_kinds(instruction)
+    if "only" in (instruction or "").lower().split():          # "place only the bolt": every other kind is excluded
+        named |= {"bolt", "nut", "washer"}
     slots: list[list[dict]] = [[] for _ in wants]
     # pass 1: wants whose own kind has candidates; pass 2 (goal images only): the rest may take a moving part of
     # no recognised kind - never one that looks like another named kind

@@ -205,3 +205,27 @@ def test_every_washer_after_one_placed():
     got = planner.plan_goals("Move every washer to the tray.", scene("washer20", "c_nut12"), FIX,
                              done=[{"kind": "washer", "seat": "tray"}])
     assert [(g["part"]["label"], g["seat"]) for g in got] == [("washer20", "tray")]
+
+
+@pytest.mark.parametrize("instr,labels,expected", [
+    ("Move the bolt to the tray and leave the nuts.", ("c_nut16", "nut24", "bolt24"), [("bolt24", "tray")]),
+    ("Place only the bolt in the tray.", ("nut30", "bolt16", "c_washer12"), [("bolt16", "tray")]),
+    ("Put the bolt in the tray, not the nut.", ("nut36", "bolt30"), [("bolt30", "tray")]),
+    ("Put the washer in the tray without the nuts.", ("nut24", "washer33", "c_nut12"), [("washer33", "tray")]),
+    ("Leave the washer and put the nut in its hex pocket.", ("washer33", "nut30"), [("nut30", "hex_m30")]),
+    ("Pick the bolt out of the clutter and place it in the tray.", ("c_nut12", "bolt24", "c_washer20"), [("bolt24", "tray")]),
+    ("Put every nut except the washer in the tray.", ("nut24", "nut36", "washer33"), [("nut24", "tray"), ("nut36", "tray")]),
+])
+def test_negation_rows(instr, labels, expected):
+    assert sorted(run(instr, labels)) == sorted(expected)
+    assert planner.negated_kinds("Move the bolt to the tray and leave the nuts.") == {"nut"}
+
+
+def test_fallback_never_takes_negated_kind():
+    """With goal images, an unrecognised bolt falls back to a moving part - but never to one of the excluded kind."""
+    class Ev:                       # every part "moves" in the goal picture: only the text can exclude the nut
+        seat_change = {"tray": 0.5}
+        def part_change(self, d): return 0.5
+        def filled(self, seats): return [s for s in seats if self.seat_change.get(s, 0) > 0.25]
+    dets = scene("nut30")
+    assert planner.plan_goals("Move the bolt to the tray and leave the nuts.", dets, FIX, evidence=Ev()) == []
