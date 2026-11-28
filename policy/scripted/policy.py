@@ -164,6 +164,7 @@ class ScriptedTray(Policy):
         self.todo = None
         self.looks = []
         self.look_q = None
+        self.stack_views = set()
         self.refused = False
         self.cands = []
         self.measured = None
@@ -238,7 +239,9 @@ class ScriptedTray(Policy):
     # ---------------------------------------------------------------- VLM goal planner hook (vlm_planner.py)
     def _check_vlm_goals(self, text, proposed, rule_goals):
         """Use the rule planner's verified assignment for size-qualified VLM picks."""
-        size_kinds = {want.kind for want in planner.parse_instruction(text)
+        wants = planner.parse_instruction(text)
+        washer_stack = any(want.on == "washer" for want in wants)
+        size_kinds = {want.kind for want in wants
                       if want.size is not None or want.select in planner.SIZE_SELECTORS}
         excluded = planner.negated_kinds(text)
         used_seats = {goal["seat"]: goal["kind"] for goal in self.done_goals if goal["seat"] not in ("tray", None)}
@@ -248,7 +251,7 @@ class ScriptedTray(Policy):
             through_washer = proposed_goal.get("on") == "washer" and used_seats.get(seat) == "washer"
             if kind in excluded or (seat in used_seats and not through_washer) or fallback._stays(self, part):
                 return None
-            if "any" in size_kinds or kind in size_kinds:
+            if washer_stack or "any" in size_kinds or kind in size_kinds:
                 verified = next((goal for goal in rule_goals if goal["kind"] == kind and goal["seat"] == seat
                                  and math.dist(goal["part"]["xy"], part["xy"]) < 0.02), None)
                 if verified is None:
@@ -366,7 +369,7 @@ class ScriptedTray(Policy):
     def _recover(self) -> bool:
         """A step was refused (it would have left the safety limits) in a skill or a close-up look: instead of
         holding there for the rest of the episode, go back to the survey pose and re-plan. False: not handled."""
-        if self.phase not in ("skill", "measure", "survey"):
+        if self.phase not in ("skill", "measure", "survey", "stack_look"):
             return False
         path = self._retreat_path()
         if path is None:
@@ -431,13 +434,32 @@ class ScriptedTray(Policy):
         """Dispatch a planner goal to its seat skill, with the fallback's retry state."""
         if (goal := fallback.next_goal(self, goal, goals)) is None:
             return
-        skill = self.SEAT_SKILLS.get(goal["seat"])
+        skill = skill_hole.run if self._stand_tray(goal) else self.SEAT_SKILLS.get(goal["seat"])
         self.goal = self.fb_goal = goal
         if skill is not None:
             if skill(self, goal, obs, joints) is not False:
                 return
             self._say(f"{goal['seat']} skill declined")
         self._say(f"no skill for {goal['seat']}"); fallback.engage(self, obs, joints, goal)
+
+    @staticmethod
+    def _stand_tray(goal):
+        return (goal["seat"] == "tray" and goal["kind"] == "bolt" and goal.get("pose") == "standing"
+                and goal["part"]["length"] > 0.075)
+
+    def _try_stack_view(self, dets):
+        """Look into the survey's blind spot once per stack placement."""
+        if self.placed in self.stack_views:
+            return False
+        self.stack_views.add(self.placed)
+        path = motion.move_to(self._last_q(), [0.62, -0.16, 0.37], ik.rot_topdown(math.pi / 2))
+        if not path or not all(inside(q) for q in path):
+            return False
+        self.cands, self.look_q = dets, path[-1]
+        self._say("stack: searching from a second survey view")
+        self._push(path, 1.0); self._hold(6, 1.0)
+        self.phase = "stack_look"
+        return True
 
     def _find_unplanned_small_bolt(self, text, obs, joints, dets):
         """A tall M16 bolt can show only a short sliver next to the fixture."""
@@ -511,6 +533,7 @@ class ScriptedTray(Policy):
             self.phase = "survey"
         elif self.phase == "survey":
             text = (obs.get("instruction") or "").lower()
+            washer_stack = any(w.on == "washer" for w in planner.parse_instruction(text))
             if self.measured is not None:       # back from the close-ups: plan with the measured sizes
                 dets, self.measured = self.measured, None
             else:
@@ -518,7 +541,11 @@ class ScriptedTray(Policy):
                 if not perception.view_settled(joints, perception.SURVEY_Q, after_release):
                     self._hold(4); return
                 fallback.watch(self, obs)
-                dets = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints)
+                rgb = _rgb(obs["images"]["wrist"])
+                dets = perception.detect_parts(rgb, joints)
+                if washer_stack:
+                    soft = perception.detect_parts(rgb, joints, local=True, local_contrast=20)
+                    dets += [d for d in soft if all(math.dist(d["xy"], p["xy"]) > 0.028 for p in dets)]
                 bolts = [d for d in dets if d["hole"] <= 0.05 and d["length"] > 0.025]
                 if len(bolts) > 1 and any(w in text + " " for w in SIZE_WORDS):
                     # survey sizes are unreliable far from the camera: measure each bolt-like part close up first
@@ -541,6 +568,9 @@ class ScriptedTray(Policy):
             if not goals and (missing := self._find_unplanned_small_bolt(text, obs, joints, dets)) is not None:
                 self._say(f"reacquired small bolt at {self._fmt(missing['part'])} for bore_m16")
                 goals = [missing]
+            if not goals and washer_stack and self.placed < 2:
+                if self._try_stack_view(dets):
+                    return
             if self.placed >= MAX_GOALS:
                 goals = []
             self.track = [g["part"]["xy"] for g in goals] + self.track[:6]
@@ -551,7 +581,7 @@ class ScriptedTray(Policy):
             self._say(f"plan ({self.placed}/{self.n_goals} placed): {planner.describe(goals)}")
             if goals:
                 self.goal = goals[0]
-            if goals and goals[0]["seat"] != "tray":
+            if goals and (goals[0]["seat"] != "tray" or self._stand_tray(goals[0])):
                 self._plan_seat(goals[0], obs, joints, [g for g in goals[1:] if g["seat"] != "tray"]); return
             if goals:
                 self.todo = ["planned"] * len(goals)
@@ -565,6 +595,8 @@ class ScriptedTray(Policy):
             if self.n_goals and self.placed >= self.n_goals:
                 self.phase = "done"; return
             # the planner found nothing: the previous word-matching path
+            if washer_stack:
+                self.phase = "done"; return
             if "tray" not in text.replace("nearer the tray", ""):
                 self._say(f"no fixture goal ({text[:60]!r})"); fallback.engage(self, obs, joints); return
             if any(w.seat != "tray" or w.select in planner.SIZE_SELECTORS or w.size is not None
@@ -577,6 +609,14 @@ class ScriptedTray(Policy):
             self.target = choose_target([d for d in dets if not fallback._stays(self, d)],
                                         text, self.todo[0], self._tray_xy())
             self._pick_target(text, dets, joints)
+        elif self.phase == "stack_look":
+            if not perception.view_settled(joints, self.look_q, self.placed > 0):
+                self._hold(3); return
+            rgb = _rgb(obs["images"]["wrist"])
+            dets = perception.detect_parts(rgb, joints, local=True, local_contrast=20)
+            self.measured = self.cands + [d for d in dets if all(math.dist(d["xy"], p["xy"]) > 0.028 for p in self.cands)]
+            self._push(motion.joint_path(self._last_q(), perception.SURVEY_Q), 1.0); self._hold(6, 1.0)
+            self.phase = "survey"
         elif self.phase == "measure":
             after_release = self.placed > 0 and self.goal is not None and self.goal["seat"] != "tray"
             if self.look_q is not None and not perception.view_settled(joints, self.look_q, after_release):

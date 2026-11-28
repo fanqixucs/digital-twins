@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -205,6 +205,14 @@ def parse_instruction(text: str) -> list[Want]:
     for w in parts:
         if w.kind == "washer" and w.seat.startswith("match"):
             w.seat = WASHER_SEAT
+    stack_bolt = next((w for w in parts if w.on == "washer"), None)
+    if stack_bolt is not None:
+        washer = next((w for w in parts if w.kind == "washer"), None)
+        if washer is not None:
+            if washer.seat in BORES:
+                stack_bolt.seat = washer.seat
+            elif stack_bolt.seat in BORES:
+                washer.seat = stack_bolt.seat
     if _STANDING_RE.search(t):
         for w in parts:
             if w.kind in ("bolt", "any") and w.seat == "tray":
@@ -528,13 +536,21 @@ def plan_goals(instruction: str, dets: list[dict], fixture_pose=None, goal_image
     if "only" in (instruction or "").lower().split():          # "place only the bolt": every other kind is excluded
         named |= {"bolt", "nut", "washer"}
     slots: list[list[dict]] = [[] for _ in wants]
+    nut_first = (is_ordered(instruction) and len(wants) == 2
+                 and [w.kind for w in wants] == ["nut", "bolt"] and wants[0].seat != "tray")
     # pass 1: wants whose own kind has candidates; pass 2 (goal images only): the rest may take a moving part of
     # no recognised kind - never one that looks like another named kind
     for fallback in (False, True):
         for i, w in enumerate(wants):
             if slots[i] or (fallback and ev is None):
                 continue
-            slots[i] = _plan_want(w, dets, fixture_pose, ev, used, taken, fallback, named)
+            if w.on == "washer":
+                base = next((g for g in done if g.get("kind") == "washer" and g.get("seat") in BORES), None)
+                if base is None:
+                    continue
+                w = replace(w, seat=base["seat"])
+            slots[i] = _plan_want(w, dets, fixture_pose, ev, used, taken, fallback, named,
+                                  prefer_compact_nut=nut_first and i == 0)
     for sl in slots:
         goals += sl
     if refine_bores and not done and len(wants) == len(goals) == 1 and original_evidence is not None:
@@ -572,7 +588,6 @@ class _Tracked:
 
 def _remaining(wants: list[Want], done: list[dict]) -> list[Want]:
     """The wants (or the rest of a multi-part want) not yet satisfied by the placed goals, in order."""
-    from dataclasses import replace
     out = []
     for w in wants:
         if w.count == "all":                      # "every washer": keep going while parts of that kind remain
@@ -637,7 +652,8 @@ def _size_selection_confirmed(d: dict, w: Want, candidates: list[dict], ev: Goal
     return own == ends.get(w.select) and ev.filled(group) == [own]
 
 
-def _plan_want(w: Want, dets, fixture_pose, ev, used: set, taken: set, fallback: bool, named: set) -> list[dict]:
+def _plan_want(w: Want, dets, fixture_pose, ev, used: set, taken: set, fallback: bool, named: set,
+               prefer_compact_nut: bool = False) -> list[dict]:
     goals: list[dict] = []
     if True:
         n = {"all": 99}.get(w.count, w.count) if isinstance(w.count, str) else int(w.count)
@@ -666,7 +682,19 @@ def _plan_want(w: Want, dets, fixture_pose, ev, used: set, taken: set, fallback:
             # "both washers": the second may be a small one; the goal picture (if any) confirms it moves
             cands = weak if ev is not None else (strong if len(strong) >= n else weak)
         exact = isinstance(w.count, int) and w.count > 1 and len(cands) == w.count and w.kind != "any"
-        if ev is not None and not exact:
+        compact = []
+        if prefer_compact_nut and ev is not None and w.count == 1 and w.size is None and w.select is None:
+            # A bolt can split into a shank and a nut-sized blob. Prefer an isolated compact nut
+            # at a changed source over this long, narrow fragment, even if its change signal is weaker.
+            pockets = ev.filled(POCKETS)
+            if len(pockets) == 1:
+                compact = [d for d in dets if id(d) not in used and ev.part_change(d) >= STAYS
+                           and seat_for("nut", size_of(d, "nut")) == pockets[0]
+                           and (d["hole"] >= 0.12 or (ev.part_change(d) > MOVED and
+                                d["length"] < 1.85 * d["width"] and kind_scores(d)["nut"] >= 0.6))]
+        if len(compact) == 1:
+            cands = compact
+        elif ev is not None and not exact:
             others = [d for d in dets if any(kind_scores(d)[k] >= 1.0 for k in named - {w.kind, "any"})]
             sure = [d for d in cands if w.count == "all" and kind_scores(d)[w.kind] >= 1.0]
             cands = _by_evidence(cands, [d for d in dets if d not in others] if fallback else [], used, ev)

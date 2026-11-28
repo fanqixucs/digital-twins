@@ -90,7 +90,7 @@ CASES = [
     ("Place the washer and the bolt in the tray.", ("bolt24", "washer33"), [("washer33", "tray"), ("bolt24", "tray")]),
     ("Place the washer over the hole that matches its size.", ("washer33", "nut30"), [("washer33", "bore_m30")]),
     ("Place the washer over the largest hole, then insert the bolt through the washer.", ("washer33", "bolt30"),
-     [("washer33", "bore_m30"), ("bolt30", "bore_m30")]),
+     [("washer33", "bore_m30")]),
     ("Insert the bolt into the smallest hole.", ("bolt16",), [("bolt16", "bore_m16")]),
     ("Put the bolt nearer the tray in the tray.", ("bolt24", "bolt24@b"), None),   # position: checked below
     ("Put the nut farther from the robot in its hex pocket.", ("nut30", "nut30@b"), None),
@@ -100,6 +100,15 @@ CASES = [
 @pytest.mark.parametrize("instr,labels,expected", [c for c in CASES if c[2] is not None])
 def test_instruction_table(instr, labels, expected):
     assert run(instr, labels) == expected
+
+
+def test_bolt_through_washer_waits_for_the_washer_and_uses_its_bore():
+    instruction = "Put the washer over the hole, then insert the bolt through the washer."
+    dets = scene("bolt24")
+    assert planner.plan_goals(instruction, dets, FIX) == []
+    done = [{"kind": "washer", "seat": "bore_m30"}]
+    goals = planner.plan_goals(instruction, dets, FIX, done=done)
+    assert [(g["kind"], g["seat"], g["on"]) for g in goals] == [("bolt", "bore_m30", "washer")]
 
 
 def test_position_selectors():
@@ -357,6 +366,19 @@ def test_vlm_cannot_bypass_shorter_bolt_guard():
     assert policy._check_vlm_goals(text, [decoy], []) is None
     assert policy._check_vlm_goals(text, [decoy], [wanted]) is None
     assert policy._check_vlm_goals(text, [{**wanted, "size": 24}], [wanted]) == [wanted]
+
+
+def test_vlm_cannot_place_bolt_through_washer_before_washer_release():
+    from policy.scripted.policy import ScriptedTray
+
+    policy = ScriptedTray()
+    washer, bolt = scene("washer33", "bolt30")
+    base = {"part": washer, "kind": "washer", "seat": "bore_m30"}
+    top = {"part": bolt, "kind": "bolt", "seat": "bore_m30", "on": "washer"}
+    text = "Put the washer over the largest hole, then insert the bolt through the washer."
+    assert policy._check_vlm_goals(text, [top], [base]) is None
+    policy.done_goals = [base]
+    assert policy._check_vlm_goals(text, [top], [top]) == [top]
 
 
 def test_seat_never_planned_twice():

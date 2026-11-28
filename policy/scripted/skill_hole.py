@@ -358,6 +358,38 @@ def plan_insert(q0, info: dict, fixture, insert_step: float = INSERT_STEP):
     return None
 
 
+def plan_stand_in_tray(q0, info: dict, fixture, tray_xy):
+    """Set a verified head grasp down with the head flat on the tray floor."""
+    depth = info["d"]
+    up_z = CARRY_Z
+    T = geom.gripperframe(q0)
+    up = motion.cart_path(q0, [*T[:2, 3], up_z], T[:3, :3])
+    if up is None or not all(_safe(q) for q in up):
+        return None
+    q = up[-1] if up else q0
+    tray = geom.G()["seats_in_fixture_frame"]["tray"]
+    release_z = tray["floor_z"] + BOLTS[info["bore"]]["head"] - info["grasp_u"] + 0.003
+    for degrees in (0, 30, -30, 60, -60, 180):
+        yaw = fixture[2] + math.radians(degrees)
+        approach = np.array([math.cos(yaw), math.sin(yaw), 0.0])
+        x = np.array([0.0, 0.0, -info["sigma"]])
+        R = np.column_stack([x, np.cross(approach, x), approach])
+        def position(z):
+            return np.array([*tray_xy, z]) - depth * approach
+
+        for qh in _final_qs(q, position(up_z), R):
+            chain = _chain(q, qh, position, R, up_z, release_z + 0.04, release_z, 0.003)
+            if chain is None:
+                continue
+            carry, down, descent, retreat = chain
+            release = (descent or down or carry)[-1]
+            out = [(p, 0.0) for p in up + carry + down + descent]
+            _hold(out, release, SETTLE_STEPS, 0.0)
+            _hold(out, release, OPEN_STEPS, 1.0)
+            return out + [(p, 1.0) for p in retreat]
+    return None
+
+
 def _chain(q, qh, P, R, z_high, z_pre, z_rel, insert_step: float = INSERT_STEP):
     """carry (joint move to qh), down to the pre-insert height, slow insert, retreat up; None if any part is unsafe."""
     ok = lambda path: path is not None and all(_safe(p) for p in path)
@@ -604,7 +636,8 @@ class HoleRun:
     def __init__(self, policy, goal: dict, trust_seat: bool = True):
         self.p = policy
         self.det = dict(goal["part"])
-        self.seat = goal.get("seat") or bore_for(self.det)       # the bore to fill
+        self.stand_in_tray = goal.get("seat") == "tray" and goal.get("pose") == "standing"
+        self.seat = bore_for(self.det) if self.stand_in_tray else goal.get("seat") or bore_for(self.det)
         self.bore = self.seat                                     # the bolt's size: expected to match, checked by grip
         self.trust_seat = trust_seat
         # a smaller bolt may go into a larger bore only when the goal names that bore or the goal picture shows it
@@ -664,7 +697,15 @@ class HoleRun:
         laid = self._laid()
         if laid < MAX_LAYDOWNS:
             gap = fixture_gap(self.p.fixture, self.det["xy"])
-            plan = plan_upright_grasp(self.p._last_q(), self.det, self.bore, self.p.fixture, leaning=gap < NEAR_FIXTURE)
+            upright = self.det
+            b = BOLTS[self.bore]
+            if gap >= NEAR_FIXTURE and "uv" in upright and upright["length"] > 1.25 * (b["length"] + b["head"]):
+                # A vertical silhouette projected onto the table can appear longer than the bolt.
+                z_mid = TABLE_Z + (b["length"] + b["head"]) / 2
+                xy = geom.to_plane(geom.wrist_camera(joints), geom.focal("wrist"),
+                                   np.asarray([upright["uv"]]), z_mid)[0, :2]
+                upright = {**upright, "xy": xy}
+            plan = plan_upright_grasp(self.p._last_q(), upright, self.bore, self.p.fixture, leaning=gap < NEAR_FIXTURE)
             if plan is not None:
                 path, self.tall = plan
                 self.say(f"bolt {gap * 1000:.0f} mm from the fixture: checking for a {self.tall['mode']} bolt "
@@ -860,7 +901,7 @@ class HoleRun:
                  f"{'nothing' if c is None else ('M' + c[0][-2:] + (' head' if c[1] else ' shank'))}, probes {info['probes']}")
         if self.refined_bore and abs(grip - _HEAD_GRIP[self.refined_bore]) > 0.025 and (c is None or c[1]):
             self._release_and_survey("grip does not confirm the close-up size"); return
-        allowed = "bore_m30" if (self.swap_ok or not self.trust_seat) else (self.refined_bore or self.seat)
+        allowed = "bore_m30" if (self.swap_ok or not self.trust_seat or self.stand_in_tray) else (self.refined_bore or self.seat)
         widest = BOLTS[allowed]["af"]
         if w > widest + WIDE_SLACK and grip <= 0.9:
             self._release_and_survey("closed wider than the head: not across the bolt; looking again"); return
@@ -897,6 +938,14 @@ class HoleRun:
         set_bolt(info, bolt)
         self.bore = bolt
         seat = self.seat
+        if self.stand_in_tray:
+            path = plan_stand_in_tray(self.p._last_q(), info, self.p.fixture, self.p._tray_xy())
+            if path is None:
+                self._release_and_survey("no safe head-down tray plan"); return
+            self.push(path)
+            info["seat"] = "tray"
+            self.state = "done"
+            return
         if bolt != seat:
             if not self.trust_seat:                          # our own hook: the bore follows the bolt
                 seat = self.seat = bolt
