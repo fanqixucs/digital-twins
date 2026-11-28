@@ -59,15 +59,47 @@ def _near(yaw: float, ref: float) -> float:
     return min((yaw, yaw + math.pi), key=lambda v: abs(_wrap(v - ref)))
 
 
-def choose_target(dets: list[dict], instruction: str) -> dict | None:
+def _kinds(text: str) -> list[str]:
+    """Part kinds named in the instruction, in the order they appear."""
+    found = []
+    for word, kind in (("washer", "washer"), ("nut", "nut"), ("bolt", "bolt"), ("screw", "bolt")):
+        i = text.find(word)
+        if i >= 0:
+            found.append((i, kind))
+    return [k for _, k in sorted(found)] or ["bolt"]
+
+
+def _is_ring(d):
+    return d["hole"] > 0.27 and 0.045 < d["length"] < 0.08
+
+
+def _is_nut(d):
+    return 0.03 < d["hole"] <= 0.27 and 0.03 < d["length"] < 0.075
+
+
+def _is_bolt(d):
+    return d["hole"] <= 0.05 and (d["length"] > 0.05 or d["length"] > 1.5 * d["width"])
+
+
+def choose_target(dets: list[dict], instruction: str, kind: str | None = None, tray_xy=None) -> dict | None:
+    """The part the instruction asks for, among the detections."""
     if not dets:
         return None
     text = (instruction or "").lower()
-    if "washer" in text:
-        rings = [d for d in dets if d["hole"] > 0.15 and 0.045 < d["length"] < 0.08]
-        pool = rings or [d for d in dets if 0.045 < d["length"] < 0.08] or dets
-        return min(pool, key=lambda d: abs(d["length"] - 0.06))
-    return max(dets, key=lambda d: d["length"])   # the bolt: the longest blob (clutter nuts are <= ~4 cm)
+    kind = kind or _kinds(text)[0]
+    pool = {"washer": [d for d in dets if _is_ring(d)], "nut": [d for d in dets if _is_nut(d)],
+            "bolt": [d for d in dets if _is_bolt(d)]}[kind]
+    if not pool:   # fall back on size alone
+        pool = [d for d in dets if (0.045 < d["length"] < 0.08)] if kind != "bolt" else dets
+    if not pool:
+        return None
+    if tray_xy is not None and ("nearer" in text or "closer" in text or "nearest" in text):
+        return min(pool, key=lambda d: math.hypot(d["xy"][0] - tray_xy[0], d["xy"][1] - tray_xy[1]))
+    if tray_xy is not None and ("farther" in text or "further" in text):
+        return max(pool, key=lambda d: math.hypot(d["xy"][0] - tray_xy[0], d["xy"][1] - tray_xy[1]))
+    if any(w in text for w in ("smaller", "shorter", "smallest", "shortest", "small ")):
+        return min(pool, key=lambda d: d["length"])
+    return max(pool, key=lambda d: d["length"])
 
 
 class ScriptedTray(Policy):
@@ -84,6 +116,7 @@ class ScriptedTray(Policy):
         self.target = None
         self.attempts = 0
         self.blocked = False
+        self.todo = None
         self.memo = None
         self.log: list[str] = []
 
@@ -135,7 +168,7 @@ class ScriptedTray(Policy):
             yaw = _near(t["axis_yaw"] + math.pi / 2, yaw0)
         R = ik.rot_topdown(yaw)
         x, y = t["xy"]
-        z = GRASP_Z_WASHER if t["hole"] > 0.15 else GRASP_Z
+        z = GRASP_Z_WASHER if t["hole"] > 0.27 or (t["hole"] > 0.03 and t["length"] < 0.08) else GRASP_Z
         if self.blocked:                           # last try never closed: something (a standing bolt) was in the way
             z = GRASP_Z_HIGH
         q = self._last_q()
@@ -153,11 +186,17 @@ class ScriptedTray(Policy):
         self.grasp_R = R
         return True
 
-    def _plan_place(self) -> bool:
+    def _tray_xy(self):
+        if self.fixture is None:
+            return None
         fx, fy, fyaw = self.fixture
         lx, ly = geom.G()["seats_in_fixture_frame"]["tray"]["local_xy"]
         c, s = math.cos(fyaw), math.sin(fyaw)
-        tx, ty = fx + c * lx - s * ly, fy + s * lx + c * ly
+        return fx + c * lx - s * ly, fy + s * lx + c * ly
+
+    def _plan_place(self) -> bool:
+        fx, fy, fyaw = self.fixture
+        tx, ty = self._tray_xy()
         yaw = _near(fyaw, _tool_yaw(self._last_q()))       # bolt axis along the tray's long side
         R = ik.rot_topdown(yaw)
         q = self._last_q()
@@ -191,8 +230,15 @@ class ScriptedTray(Policy):
         elif self.phase == "survey":
             if np.abs(joints - np.asarray(perception.SURVEY_Q)).max() > 0.01:
                 self._hold(4); return
+            text = (obs.get("instruction") or "").lower()
+            if "tray" not in text:
+                self._say(f"not a tray task ({text[:60]!r}); holding still"); self.phase = "done"; return
+            if self.todo is None:
+                self.todo = _kinds(text)
+            if not self.todo:
+                self.phase = "done"; return
             dets = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints)
-            self.target = choose_target(dets, obs.get("instruction", ""))
+            self.target = choose_target(dets, text, self.todo[0], self._tray_xy())
             self._say(f"survey: {len(dets)} parts; target {None if self.target is None else {k: (round(v, 3) if isinstance(v, float) else v) for k, v in self.target.items() if k in ('xy', 'length', 'width', 'hole')}}")
             if self.target is None or not self._plan_pick(joints):
                 self._say("no target / no plan; holding"); self.phase = "done"; return
@@ -203,7 +249,12 @@ class ScriptedTray(Policy):
                 self._say(f"grasp ok (gripper {grip:.2f}); placing")
                 if not self._plan_place():
                     self._say("place plan failed"); self.phase = "done"; return
-                self.phase = "done"
+                self.todo.pop(0); self.attempts = 0; self.blocked = False
+                if self.todo:                         # e.g. "the bolt and the washer": back to the survey for the next one
+                    self._push(motion.joint_path(self._last_q(), perception.SURVEY_Q), 1.0); self._hold(6, 1.0)
+                    self.phase = "survey"
+                else:
+                    self.phase = "done"
             else:
                 self._say(f"grasp missed (gripper {grip:.2f}); attempt {self.attempts}/{MAX_ATTEMPTS}")
                 self.blocked = grip >= HELD[1]
