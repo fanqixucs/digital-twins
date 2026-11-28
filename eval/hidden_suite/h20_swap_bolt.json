@@ -1,12 +1,13 @@
 {
- "task_id": "h17_swap_bolt_ev",
+ "task_id": "h20_swap_bolt",
  "kind": "tabletop",
  "visibility": "hidden",
  "wire_id": "1",
- "description": "Swapped sizes, seat only in the goal picture: the M24 bolt goes into bore_m30; the M30 bolt is a decoy.",
+ "description": "Swapped sizes, seat named: the M24 bolt goes into bore_m30 (it stands there: shank 24 < 35, head 36 > 35); the M30 bolt is a decoy for every bore.",
  "instructions": [
-  "Insert the smaller bolt into the hole.",
-  "Put the shorter bolt in the hole."
+  "Put the smaller bolt into the largest hole.",
+  "Insert the shorter bolt into the biggest hole.",
+  "Place the smaller bolt in the M30 hole."
  ],
  "parts": [
   {

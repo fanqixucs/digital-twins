@@ -35,6 +35,8 @@ PAD_HALF = 0.0135          # pad half width along the gripper x (vertical once t
 PAD_CLEAR = 0.006          # pad bottom above the block top at release
 PRE_TIP = 0.02             # bolt tip above the block top before the vertical descent
 INSERT_STEP = 0.004        # m per step on the way down into the bore (0.08 m/s)
+M30_CARRY_LIFT = 0.10     # m extra carry height for the M30
+HEAVY_CARRY_STEP = 0.012   # rad per step for the carry that turns an M30 upright (default 0.03)
 RELEASE_TIP_DEPTH = 0.004  # bolt tip this far below the block top (inside the 8 mm mouth chamfer) at release
 GRASP_IN = 0.002           # grasp this far from the head's centre toward the shank
 
@@ -114,7 +116,7 @@ def _hold(path, q, n, g):
 
 
 def plan_grasp(q0, det: dict, bore: str | None = None, head_flip: bool = False, other_heading: bool = False,
-               z_off: float = 0.0):
+               z_off: float = 0.0, at_tip: float | None = None):
     """Top-down grasp on the bolt head. Returns (waypoints, info) or None. `info` carries what plan_insert needs."""
     bore = bore or bore_for(det)
     b = BOLTS[bore]
@@ -123,12 +125,16 @@ def plan_grasp(q0, det: dict, bore: str | None = None, head_flip: bool = False, 
     key = "tail_end" if head_flip else "head_end"      # flipped: the head is at the other end of the footprint
     head_end = np.asarray(det[key], float) if key in det else np.asarray(det["xy"], float) + h * 0.5 * det["length"]
     gx, gy = head_end - h * (0.5 * b["head"] + GRASP_IN)
+    if at_tip is not None:     # the shank `at_tip` m from the tip end (tip end = the other end of the footprint)
+        tkey = "head_end" if head_flip else "tail_end"
+        tip_end = np.asarray(det[tkey], float) if tkey in det else np.asarray(det["xy"], float) - h * 0.5 * det["length"]
+        gx, gy = tip_end + h * at_tip
     # fingers across the bolt; of the two symmetric headings take the one with the head along the gripper's +x
     # (sigma = +1): the re-oriented, head-up pose is then reachable for every bore and fixture yaw we tried
     yaws = sorted((hd + math.pi / 2, hd - math.pi / 2), key=lambda v: -float(ik.rot_topdown(v)[:2, 0] @ h))
     if other_heading:          # retry: the other symmetric heading first (sigma -1)
         yaws = yaws[::-1]
-    axis_h = 0.5 * b["af"]                                     # head lies on a flat
+    axis_h = 0.5 * b["af"] if at_tip is None else 0.5 * b["d"] + 0.001   # head on a flat / shank near the tip
     z = GRASP_Z_M16 + (axis_h - 0.012) + z_off
     for yaw in yaws:     # sigma = +1 first; the other heading when that path would leave the safety limits
         R = ik.rot_topdown(yaw)
@@ -145,7 +151,7 @@ def plan_grasp(q0, det: dict, bore: str | None = None, head_flip: bool = False, 
     # no lift: the caller reads the gripper here (head / shank / nothing) and may probe along the bolt first
     # d: gripperframe -> bolt axis along the approach; grasp_u: grasp point above the bearing face (under the head)
     info = dict(bore=bore, sigma=sigma, d=float(z - (TABLE_Z + axis_h)), grasp_u=0.5 * b["head"] - GRASP_IN,
-                head_yaw=hd, xy=(float(gx), float(gy)), z=float(z), R=R, probes=0)
+                head_yaw=hd, xy=(float(gx), float(gy)), z=float(z), R=R, probes=0, at_tip=at_tip)
     return path, info
 
 
@@ -250,8 +256,8 @@ def _final_qs(q, P, R, n_max: int = 4):
     return sorted(sols, key=lambda v: float(np.abs(v - q).max()))
 
 
-def _joint_move_safe(q0, q1):
-    path = motion.joint_path(q0, q1)
+def _joint_move_safe(q0, q1, max_step: float = motion.MAX_JOINT_STEP):
+    path = motion.joint_path(q0, q1, max_step)
     return path if all(_safe(p) for p in path) else None
 
 
@@ -331,6 +337,8 @@ def plan_insert(q0, info: dict, fixture, insert_step: float = INSERT_STEP, dpsis
     z_rel = max(BLOCK_TOP_Z - RELEASE_TIP_DEPTH + below, BLOCK_TOP_Z + PAD_CLEAR + PAD_HALF)
     z_rel = min(z_rel, z_pre)
     z_high = max(CARRY_Z, z_pre)
+    if bore == "bore_m30":      # the long M30 swings below the block top mid-carry (joint-space turn): carry higher
+        z_high += M30_CARRY_LIFT
     q = np.asarray(q0, float)
     T = geom.gripperframe(q)
     up = motion.cart_path(q, list(T[:2, 3]) + [z_high], T[:3, :3])
@@ -344,7 +352,9 @@ def plan_insert(q0, info: dict, fixture, insert_step: float = INSERT_STEP, dpsis
         R = np.column_stack([x, np.cross(a, x), a]) @ _ry(-info["sigma"] * _lying_tilt(bore))
         P = lambda z: np.array([cx, cy, z]) - d * a           # gripperframe for a grasp point at (cx, cy, z)
         for qh in _final_qs(q, P(z_high), R):
-            chain = _chain(q, qh, P, R, z_high, z_pre, z_rel, insert_step)
+            # the heavy M30 held by its head turns in the pads if the wrist swings it upright fast: carry slowly
+            chain = _chain(q, qh, P, R, z_high, z_pre, z_rel, insert_step,
+                           carry_step=HEAVY_CARRY_STEP if bore == "bore_m30" else motion.MAX_JOINT_STEP)
             if chain is None:
                 continue
             carry, down, ins, ret = chain
@@ -358,10 +368,10 @@ def plan_insert(q0, info: dict, fixture, insert_step: float = INSERT_STEP, dpsis
     return None
 
 
-def _chain(q, qh, P, R, z_high, z_pre, z_rel, insert_step: float = INSERT_STEP):
+def _chain(q, qh, P, R, z_high, z_pre, z_rel, insert_step: float = INSERT_STEP, carry_step: float = 0.03):
     """carry (joint move to qh), down to the pre-insert height, slow insert, retreat up; None if any part is unsafe."""
     ok = lambda path: path is not None and all(_safe(p) for p in path)
-    carry = _joint_move_safe(q, qh)
+    carry = _joint_move_safe(q, qh, carry_step)
     if carry is None:
         return None
     down = motion.cart_path(qh, P(z_pre), R) if z_pre < z_high else []
@@ -790,7 +800,8 @@ class HoleRun:
         if g is None:
             self._back_to_survey("no grasp plan"); self._count_try(); return
         path, self.info = g
-        self._twin_rank(path, det)
+        if self.variant:            # retries only: on first attempts the twin confirmed the default heading (no gain,
+            self._twin_rank(path, det)   # 1-7 s of /act time each)
         self._count_try()
         self.push(path)
         self.state = "check"
@@ -920,3 +931,149 @@ def run(policy, goal: dict, obs, joints, trust_seat: bool = True) -> bool:
     Queues motion on `policy` and sets policy.phase = "skill" (policy.skill = the runner). Returns False, touching
     nothing, when it declines (a bolt against the fixture: leaning on its head, not lying) - fall back then."""
     return HoleRun(policy, goal, trust_seat).start(obs, joints)
+
+
+# ===================================================================== a bolt standing on its head in the tray
+TRAY_FLOOR_Z = -0.183      # tray floor (base frame)
+STAND_FROM_TIP = 0.018     # grasp the shank this far from the tip: the whole bolt hangs below the pads, head down
+STAND_DROP = 0.02          # head this far above the tray floor at release (it drops onto its head and stands)
+# approach headings from the fixture's +x (gripper body back over the tray's open side, never over the block)
+STAND_DPSI = (0, 30, -30, 60, -60, 90, -90, 15, -15, 45, -45, 75, -75, 105, -105, 120, -120)
+
+
+def tray_xy(fixture) -> np.ndarray:
+    fx, fy, fyaw = fixture
+    lx, ly = geom.G()["seats_in_fixture_frame"]["tray"]["local_xy"]
+    c, s_ = math.cos(fyaw), math.sin(fyaw)
+    return np.array([fx + c * lx - s_ * ly, fy + s_ * lx + c * ly])
+
+
+def plan_tray_stand(q0, info: dict, fixture):
+    """Holding a bolt by the shank near its tip (just grasped, gripper top-down): lift, turn the gripper horizontal
+    with the head DOWN (the bolt hangs below the pads), lower it over the tray centre until the head is ~8 mm above
+    the floor, let go, retreat. Waypoints or None."""
+    b = BOLTS[info["bore"]]
+    L = b["length"] + b["head"]
+    cx, cy = tray_xy(fixture)
+    d = info["d"]
+    below = L - (info.get("at_tip") or STAND_FROM_TIP)              # grasp point above the head bottom
+    z_rel = TRAY_FLOOR_Z + STAND_DROP + below      # the tip is found to ~1 cm: never push the head on the floor
+    z_pre = z_rel + 0.04
+    z_high = max(CARRY_Z, z_pre + 0.02)
+    q = np.asarray(q0, float)
+    T = geom.gripperframe(q)
+    up = motion.cart_path(q, list(T[:2, 3]) + [z_high], T[:3, :3])
+    if up is None or not all(_safe(p) for p in up):
+        return None
+    q = up[-1] if up else q
+    sig = info["sigma"]
+    for dpsi in STAND_DPSI:
+        psi = fixture[2] + math.radians(dpsi)
+        a = np.array([math.cos(psi), math.sin(psi), 0.0])
+        x = np.array([0.0, 0.0, sig])
+        R_up = np.column_stack([x, np.cross(a, x), a]) @ _ry(-sig * _lying_tilt(info["bore"]))
+        R = _exp(a * math.pi) @ R_up                                # head down, same approach
+        P = lambda z: np.array([cx, cy, z]) - d * R[:, 2]
+        for qh in _final_qs(q, P(z_high), R):
+            chain = _chain(q, qh, P, R, z_high, z_pre, z_rel,
+                           carry_step=HEAVY_CARRY_STEP if info["bore"] == "bore_m30" else motion.MAX_JOINT_STEP)
+            if chain is None:
+                continue
+            carry, down, ins, ret = chain
+            info["dpsi"] = dpsi
+            qr = (ins or down or carry)[-1]
+            out = [(p, 0.0) for p in up + carry + down + ins]
+            _hold(out, qr, SETTLE_STEPS, 0.0)
+            _hold(out, qr, OPEN_STEPS, 1.0)
+            return out + [(p, 1.0) for p in ret]
+    return None
+
+
+class TrayStandRun(HoleRun):
+    """A bolt -> standing on its head in the tray. Same look / upright handling as the hole skill; the grasp is on
+    the shank near the tip (probed toward the tip until the end is found), the placement plan_tray_stand."""
+
+    def __init__(self, policy, goal: dict):
+        super().__init__(policy, {**goal, "seat": None}, trust_seat=False)
+        size = goal.get("size")
+        self.bore = {16: "bore_m16", 24: "bore_m24", 30: "bore_m30"}.get(size, bore_for(self.det))
+        self.seat = "tray"
+        self.tip_found = False
+
+    def _look(self, obs, joints, grip):
+        seat, bore = self.seat, self.bore
+        super()._look(obs, joints, grip)      # ends in self._grasp (our override)
+        self.seat = "tray"
+
+    def _grasp(self, det, head_flip: bool = False):
+        if self.bore == "tray" or self.bore not in BOLTS:
+            self.bore = bore_for(det)
+        g = plan_grasp(self.p._last_q(), det, self.bore, head_flip=head_flip,
+                       at_tip=STAND_FROM_TIP + (0.0 if self.tip_found else 0.006))
+        self.say(f"bolt {[round(v, 3) for v in det['xy']]} -> standing in the tray; head "
+                 f"{math.degrees(det['head_yaw']):.0f} deg; tip grasp plan {'ok' if g else 'FAILED'}")
+        if g is None:
+            self._back_to_survey("no grasp plan"); self._count_try(); return
+        path, self.info = g
+        self._count_try()
+        self.push(path)
+        self.state = "check"
+
+    def _check(self, obs, joints, grip):
+        info = self.info
+        c = classify_grip(grip, info["bore"])
+        self.say(f"gripper {grip:.3f} (~{grip_width(grip) * 1000:.0f} mm) at the tip end: "
+                 f"{'nothing' if c is None else ('M' + c[0][-2:] + (' head' if c[1] else ' shank'))}, probes {info['probes']}")
+        h = np.array([math.cos(info["head_yaw"]), math.sin(info["head_yaw"])])
+        if c is not None and c[1]:                     # a head: this is the head end; the tip is the other end
+            self.push(plan_release(self.p._last_q(), info))
+            if self._tries() < MAX_TRIES + 1:
+                # the head is here (we probed toward it): the tip is a bolt length the other way
+                b = BOLTS[c[0]]
+                # first grasp: the presumed tip end is the head; probing: we moved toward the presumed tip and met
+                # the head. Either way the head lies opposite to the presumed head direction.
+                toward = _wrap(info["head_yaw"] + math.pi)
+                p = np.array([math.cos(toward), math.sin(toward)])
+                tip = np.asarray(info["xy"]) - p * (b["length"] + 0.5 * b["head"])
+                self.bore = c[0]
+                self.det = det_from_tip(tip, toward, c[0], self.det)
+                self.tip_found = False
+                self.say(f"that was the head: the tip is about {np.round(tip, 3).tolist()}"); self._grasp(self.det); return
+            self._release_and_survey("head where the tip should be; looking again"); return
+        if c is not None and not self.tip_found:       # on the shank: probe toward the tip until it ends
+            set_bolt(info, c[0]); self.bore = c[0]
+            if info["probes"] < math.ceil((BOLTS[c[0]]["length"] + 0.02) / PROBE_STEP):
+                tip_dir = {**info, "head_yaw": _wrap(info["head_yaw"] + math.pi)}
+                probe = plan_probe(self.p._last_q(), tip_dir)
+                if probe is not None:
+                    info.update(xy=tip_dir["xy"], probes=tip_dir["probes"])
+                    self.say("on the shank; probing toward the tip")
+                    self.push(probe); return
+        if c is None and info["probes"] > 0 and not self.tip_found:
+            # shank, then nothing one probe toward the tip: the tip is behind the empty pads
+            tip = np.asarray(info["xy"]) + h * (0.5 * PROBE_STEP + PAD_HALF)
+            self.push(plan_release(self.p._last_q(), info))
+            det = det_from_tip(tip, info["head_yaw"], info["bore"], self.det)
+            self.det, self.tip_found = det, True
+            self.say(f"tip at {np.round(tip, 3).tolist()}: grasping {STAND_FROM_TIP * 1000:.0f} mm from it")
+            self._grasp(det); return
+        if c is None or not self.tip_found:
+            self._release_and_survey("no shank in the grip; looking again"); return
+        set_bolt(info, c[0]); self.bore = c[0]
+        plan = plan_tray_stand(self.p._last_q(), info, self.p.fixture)
+        if plan is None:
+            self._release_and_survey("no tray placement plan"); return
+        from . import perception
+        self.push(plan)
+        self.p._push(motion.joint_path(self.p._last_q(), perception.SURVEY_Q), 1.0); self.p._hold(6, 1.0)
+        self.state = "done"
+
+    def _done(self, obs, joints, grip):
+        self.say(f"M{self.info['bore'][-2:]} bolt released standing in the tray")
+        self._finish()
+
+
+def run_tray_standing(policy, goal: dict, obs, joints) -> bool:
+    """A tray goal with pose "standing" (a bolt on its head in the tray). Queues motion and sets policy.phase =
+    "skill" like run(); False (touching nothing) when it declines."""
+    return TrayStandRun(policy, goal).start(obs, joints)
