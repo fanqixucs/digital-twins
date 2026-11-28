@@ -23,6 +23,7 @@ SIZE_TOL = 0.2              # a named size matches a detection within 20 % of th
 SEAT_TOL = 0.15             # an unnamed size: the measured footprint is within 15 % of the seat's part
 GAP = 0.15                  # "smaller" / "larger": the winner is at least 15 % apart from the runner-up
 NEAR_GAP = 0.02             # "nearer" / "farther": at least 2 cm apart
+REFIND = 0.06            # a missed grasp's part is re-found within this of where it was (m)
 LEAVE_NEAR = 0.10           # a part this close to its seat was brought there by a skill: re-grasping it risks the progress
 
 # Footprint seen from above (perception "length"): bolt head + shank, nut across corners, washer outer diameter (m).
@@ -135,7 +136,7 @@ def engage(p, obs, joints, goal=None) -> None:
         fb = p.fb = {"jobs": parse(obs.get("instruction") or ""), "tries": 0}
         p._say(f"fallback: named parts {fb['jobs']}")
     if goal is not None:
-        _engage_goal(p, joints, goal); return
+        _engage_goal(p, obs, joints, goal); return
     if p.fixture is None or int(obs.get("step") or 0) > 1200 - MIN_STEPS_LEFT:
         p.phase = "done"; return
     dets = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints)
@@ -162,9 +163,15 @@ def engage(p, obs, joints, goal=None) -> None:
     p.phase = "done"
 
 
-def _engage_goal(p, joints, goal) -> None:
+def _engage_goal(p, obs, joints, goal) -> None:
+    from .policy import _rgb
     fb, seat, det = p.fb, goal["seat"], goal["part"]
     tries = fb.setdefault("goal_tries", {}).get(seat, 0)
+    if tries:                                 # a missed grasp may have nudged it: re-find it near where it was
+        dets = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints)
+        near = min(dets, key=lambda d: math.dist(d["xy"], det["xy"]), default=None)
+        if near is not None and math.dist(near["xy"], det["xy"]) < REFIND:
+            det = goal["part"] = near
     fb["goal"], p.target, fb["seat"] = goal, det, seat
     if p.fixture is not None and tries < MAX_TRIES and math.dist(det["xy"], seat_xy(p.fixture, seat)) >= LEAVE_NEAR \
             and p._plan_pick(joints):
