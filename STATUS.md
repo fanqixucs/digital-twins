@@ -1,4 +1,4 @@
-# Status (Sat 28 Nov, 21:00)
+# Status (Sat 28 Nov, 22:20)
 
 ## Where we are
 - **Best leaderboard score: 13.00** (run #124, scripted policy).
@@ -8,6 +8,42 @@
 - **Main track: the camera-based scripted policy** (`policy/scripted/`). No AI model inside: cameras → geometry → planned arm motion.
 - **Everything is on `main`.** `main` = branch `emilija/scripted` + Mani's run-124 fixes (PR #5). `manifest.json` points at `policy.scripted.policy:ScriptedTray`.
 - **Why 13 and not more:** hidden tasks are 75% of the score, and most of them need **holes and hex pockets**, not the tray. That's the gap we're closing now.
+
+## Plan: tonight → Sun morning (submissions close Sun 12:30)
+**Tonight**
+- ~22:45: submit the combined version (washer skills, speed-up, "never give up" retries, swapped-size nuts) if its full test beats `main`.
+- ~23:45 (optional): one more submission only if something clearly better lands.
+
+**Overnight: cloud (runs with laptops closed)**
+- Modal: detector training (YOLO on ~20k sim images, L40S, 30 epochs), with an accuracy report vs our current detection.
+- Devin (via `emilija-tashevska/rc-sim-demos`, base `dt/main`):
+  - S2: retry loop using `goal["attempt"]`.
+  - S3: washers (bolt-through-washer, washer onto a standing bolt).
+  - S4: speed-up for the hole and pocket skills.
+  - S5: twin checker wired into the hole skill (simulate 2-3 approaches, run the one that works).
+  - Each posts a results table in its PR by morning.
+
+**Overnight: Emilija's laptop (only while it stays open)**
+- Hole skill: swapped sizes (a smaller bolt into a larger bore) + attempt variations.
+- Pocket skill: attempt variations.
+- Qwen3-VL-8B planner: comparison vs our rule-based planner on ~150 scenes (accuracy, latency, cost).
+
+**Sunday morning**
+- ~08:00: merge everything that passed overnight, full test with protective stops enforced, submit at the first slot.
+- 08:00 decision: if Qwen clearly beats our planner, upload it (~17 GB) to our public HF model repo.
+- Every hour: merge the best tested version → submit (the leaderboard keeps our best score).
+- 11:00: last risky change. ~12:00: final submission of the version with the best real hidden scores.
+
+**Who owns what**
+| Who | Owns |
+|---|---|
+| Emilija + Claude | merging, testing every candidate (full suite, stops enforced), reading every judged run, STATUS.md, the commit for each slot; hole/pocket skills and Qwen planner (Claude agents) |
+| Devin | retry loop (S2), washers (S3), speed (S4), twin checker (S5) |
+| Codex | detector code (training on Modal) |
+| Mani | his digital twin (coordinate with Devin S5); review morning runs |
+| Emilija | submissions; decisions on the Qwen upload and anything costing more than ~$5 |
+
+**How we judge "better":** real leaderboard scores per hidden task. Hidden 1 and 3 have scored 0 in every run, so they're the target (washer skills, swapped sizes, Qwen). Our test suite is for catching regressions only.
 
 ## 21:00: hole v3 + pocket v2 + planner v2 on `main`
 Leaderboard run #142 (previous main): **26.82** (tray 101, fixture 25, hidden 0 / 3.7 / 0 / 55).
