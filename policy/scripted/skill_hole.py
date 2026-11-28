@@ -190,10 +190,14 @@ def plan_release(q0, info: dict, rise: float = 0.06):
 INSPECT_Z = 0.10           # gripperframe height for the close-up look at the bolt (survey is at 0.40)
 
 
-def inspect_path(q0, xy, z: float = INSPECT_Z):
+def inspect_path(q0, xy, z: float = INSPECT_Z, yaw_off: float = 0.0):
     """Joint path to a top-down pose whose wrist camera looks straight at xy from close by (sharper length, ends and
-    head direction than the survey). None if IK fails."""
+    head direction than the survey). yaw_off turns the gripper about the vertical first: the camera, off the tool
+    axis, then looks from another side (round the fixture). None if IK fails."""
     R = geom.gripperframe(q0)[:3, :3]
+    if yaw_off:
+        c, s_ = math.cos(yaw_off), math.sin(yaw_off)
+        R = np.array([[c, -s_, 0.0], [s_, c, 0.0], [0.0, 0.0, 1.0]]) @ R
     target = np.array([xy[0], xy[1]], float)
     g = target.copy()
     q = np.asarray(q0, float)
@@ -641,6 +645,39 @@ def orient_by(det: dict, head_dir: float) -> dict:
     return d
 
 
+MIN_FRAGMENT = 0.015      # a visible piece of the bolt this long can be it (the fixture can hide the rest)
+NUT_RATIO = 1.35          # length / width below this (and >= 30 mm long): a nut / washer face, never the bolt
+
+
+def bolt_like(d: dict, bolt: str) -> bool:
+    """Could this detection be (a visible piece of) a lying `bolt`? Not a ring, not a nut-shaped blob, not wider
+    than the bolt's head seen at a slant."""
+    if d["hole"] >= 0.05 or d["length"] < MIN_FRAGMENT:
+        return False
+    ratio = d["length"] / max(d["width"], 1e-3)
+    if ratio < NUT_RATIO and d["length"] >= 0.03:
+        return False
+    return d["width"] <= 1.25 * BOLTS[bolt]["af"] + 0.006
+
+
+def pick_moved_bolt(dets, ref_xy, bolt: str, fixture, radius: float, head_dir=None):
+    """The detection most likely to be the bolt we moved: bolt-like (above), within `radius` of where it should
+    be, lined up with the known axis (when we laid it down), longer is better. None if nothing qualifies."""
+    best, bs = None, 1e9
+    for d in dets:
+        if not bolt_like(d, bolt) or fixture_gap(fixture, d["xy"]) < 0.005:
+            continue
+        dist = math.dist(d["xy"], ref_xy)
+        if dist > radius:
+            continue
+        score = dist - 0.5 * min(d["length"], 0.12)
+        if head_dir is not None and d["length"] >= 0.03:
+            score += 0.05 * _axis_diff(d["axis_yaw"], head_dir) / (math.pi / 2)
+        if score < bs:
+            best, bs = d, score
+    return best
+
+
 class HoleRun:
     """One bolt -> bore goal. States: look (close-up) -> grasp -> check (head / shank / nothing, probes) -> insert."""
 
@@ -785,12 +822,14 @@ class HoleRun:
         if np.abs(joints - self.look_q).max() > 0.01:
             self.p._hold(3); return
         dets = perception.detect_parts(_rgb(obs), joints, local=True)
-        near = self._lay_candidates(dets, 0.10)
-        if not near:
-            self.say(f"laid bolt not in the close-up at {np.round(self.lay_xy, 3).tolist()}; trying the survey")
+        dets = [d for d in dets if all(math.dist(d["xy"], xy) > 0.065 for xy in self.stationary)]
+        hit = pick_moved_bolt(dets, self.lay_xy, self.bore, self.p.fixture, 0.14, getattr(self, "head_dir", None))
+        if hit is None:
+            self.say(f"laid bolt not in the close-up at {np.round(self.lay_xy, 3).tolist()} "
+                     f"({len(dets)} parts, none bolt-like); trying the survey")
             self.p._push(motion.joint_path(self.p._last_q(), perception.SURVEY_Q), 1.0); self.p._hold(6, 1.0)
             self.state = "resurvey"; return
-        t = dict(max(near, key=lambda d: d["length"]))
+        t = dict(hit)
         if getattr(self, "head_dir", None) is not None:
             t = orient_by(t, self.head_dir)
         self.say(f"laid bolt found close up at {[round(v, 3) for v in t['xy']]} (len {t['length']:.3f}, "
@@ -807,11 +846,22 @@ class HoleRun:
         if np.abs(joints - np.asarray(perception.SURVEY_Q)).max() > 0.01:
             self.p._hold(3); return
         dets = perception.detect_parts(_rgb(obs), joints)
-        near = self._lay_candidates(dets, 0.12)
-        if not near:
+        dets = [d for d in dets if all(math.dist(d["xy"], xy) > 0.065 for xy in self.stationary)]
+        hit = pick_moved_bolt(dets, self.lay_xy, self.bore, self.p.fixture, 0.16, getattr(self, "head_dir", None))
+        if hit is None:
+            if not getattr(self, "relooked", False):
+                # the fixture can hide it from both views: look again close up with the camera on the other side
+                look = inspect_path(self.p._last_q(), self.lay_xy, yaw_off=math.pi)
+                if look is not None:
+                    self.relooked = True
+                    self.say(f"laid bolt not seen near {np.round(self.lay_xy, 3).tolist()}; looking from the other side")
+                    self.push([(q, 1.0) for q in look]); self.p._hold(4, 1.0)
+                    self.look_q = look[-1]
+                    self.state = "laylook"; return
             self._back_to_survey(f"laid bolt not found near {np.round(self.lay_xy, 3).tolist()}; surveying again"); return
-        self.det = dict(min(near, key=lambda d: math.dist(d["xy"], self.lay_xy)))
-        self.say(f"laid bolt found at {[round(v, 3) for v in self.det['xy']]} (len {self.det['length']:.3f})")
+        self.det = dict(hit)
+        self.say(f"laid bolt found at {[round(v, 3) for v in self.det['xy']]} (len {self.det['length']:.3f}, "
+                 f"width {self.det['width']:.3f})")
         self._begin_look()
 
     def _lay_candidates(self, dets, radius):
@@ -836,7 +886,7 @@ class HoleRun:
         t0 = self.det
         rgb = _rgb(obs)
         dets = perception.detect_parts(rgb, joints, local=True)
-        near = [d for d in dets if math.dist(d["xy"], t0["xy"]) < 0.05 and d["length"] > 0.02
+        near = [d for d in dets if math.dist(d["xy"], t0["xy"]) < 0.05 and d["length"] > 0.02 and bolt_like(d, self.bore)
                 and all(math.dist(d["xy"], xy) > 0.065 for xy in self.stationary)]
         t = dict(max(near, key=lambda d: d["pixels"])) if near else dict(t0)
         if self.reacquire and max(t["length"], t0["length"]) < 0.04:
