@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -205,6 +205,14 @@ def parse_instruction(text: str) -> list[Want]:
     for w in parts:
         if w.kind == "washer" and w.seat.startswith("match"):
             w.seat = WASHER_SEAT
+    stack_bolt = next((w for w in parts if w.on == "washer"), None)
+    if stack_bolt is not None:
+        washer = next((w for w in parts if w.kind == "washer"), None)
+        if washer is not None:
+            if washer.seat in BORES:
+                stack_bolt.seat = washer.seat
+            elif stack_bolt.seat in BORES:
+                washer.seat = stack_bolt.seat
     if _STANDING_RE.search(t):
         for w in parts:
             if w.kind in ("bolt", "any") and w.seat == "tray":
@@ -493,7 +501,8 @@ def _resolve_seat_inner(seat: str, d: dict, kind: str, ev: GoalEvidence | None, 
 
 
 def plan_goals(instruction: str, dets: list[dict], fixture_pose=None, goal_images=None, cams=None,
-               joint_pos=None, evidence: GoalEvidence | None = None, done=(), track=()) -> list[dict]:
+               joint_pos=None, evidence: GoalEvidence | None = None, done=(), track=(), *,
+               refine_bores: bool = False) -> list[dict]:
     """Ordered goals [{"part": det, "seat": seat_id, "kind": .., "size": .., "on": ..}].
 
     goal_images / cams: {camera: RGB array} of the goal and of the step-0 view (with the arm at home, `joint_pos`
@@ -512,6 +521,7 @@ def plan_goals(instruction: str, dets: list[dict], fixture_pose=None, goal_image
             ev = GoalEvidence.from_images(cams, goal_images, joint_pos, fixture_pose)
         except Exception:  # pragma: no cover - evidence is optional
             ev = None
+    original_evidence = ev
     if ev is not None and track:
         ev = _Tracked(ev, [tuple(xy) for xy in track])
     wants = parse_instruction(instruction)
@@ -526,15 +536,32 @@ def plan_goals(instruction: str, dets: list[dict], fixture_pose=None, goal_image
     if "only" in (instruction or "").lower().split():          # "place only the bolt": every other kind is excluded
         named |= {"bolt", "nut", "washer"}
     slots: list[list[dict]] = [[] for _ in wants]
+    nut_first = (is_ordered(instruction) and len(wants) == 2
+                 and [w.kind for w in wants] == ["nut", "bolt"] and wants[0].seat != "tray")
     # pass 1: wants whose own kind has candidates; pass 2 (goal images only): the rest may take a moving part of
     # no recognised kind - never one that looks like another named kind
     for fallback in (False, True):
         for i, w in enumerate(wants):
             if slots[i] or (fallback and ev is None):
                 continue
-            slots[i] = _plan_want(w, dets, fixture_pose, ev, used, taken, fallback, named)
+            if w.on == "washer":
+                base = next((g for g in done if g.get("kind") == "washer" and g.get("seat") in BORES), None)
+                if base is None:
+                    continue
+                w = replace(w, seat=base["seat"])
+            slots[i] = _plan_want(w, dets, fixture_pose, ev, used, taken, fallback, named,
+                                  prefer_compact_nut=nut_first and i == 0)
     for sl in slots:
         goals += sl
+    if refine_bores and not done and len(wants) == len(goals) == 1 and original_evidence is not None:
+        w, g = wants[0], goals[0]
+        if (w.kind == "bolt" and w.count == 1 and w.size is None and w.select is None
+                and w.seat in ("match", "match:hole") and g["seat"] in BORES and g["seat_from"] == "size"):
+            source = g["part"]
+            moving = [d for d in dets if footprint(d) > 0.025 and original_evidence.part_change(d) > MOVED]
+            if (len(moving) == 1 and moving[0] is source
+                    and all(d is source or math.dist(d["xy"], source["xy"]) >= 0.05 for d in dets)):
+                g["refine_bore"] = True
     return goals
 
 
@@ -561,7 +588,6 @@ class _Tracked:
 
 def _remaining(wants: list[Want], done: list[dict]) -> list[Want]:
     """The wants (or the rest of a multi-part want) not yet satisfied by the placed goals, in order."""
-    from dataclasses import replace
     out = []
     for w in wants:
         if w.count == "all":                      # "every washer": keep going while parts of that kind remain
@@ -589,7 +615,45 @@ def _sure_kind(d: dict, w: Want) -> bool:
     return w.count == "all" and w.kind != "any" and kind_scores(d)[w.kind] >= 1.0
 
 
-def _plan_want(w: Want, dets, fixture_pose, ev, used: set, taken: set, fallback: bool, named: set) -> list[dict]:
+SIZE_SELECTORS = ("small", "large", "middle")
+SIZE_MARGIN = 0.008  # require a measurable difference from other detections of this kind
+
+
+def _size_selection_agrees(d: dict, w: Want, candidates: list[dict]) -> bool:
+    value = _metric(d, w.kind)
+    differences = [value - _metric(other, w.kind) for other in candidates if d is not other]
+    if not differences or any(abs(delta) < SIZE_MARGIN for delta in differences):
+        return False
+    if w.select == "small":
+        return all(delta < 0 for delta in differences)
+    if w.select == "large":
+        return all(delta > 0 for delta in differences)
+    return sum(delta > 0 for delta in differences) == (len(differences) + 1) // 2
+
+
+def _size_selection_confirmed(d: dict, w: Want, candidates: list[dict], ev: GoalEvidence | None,
+                              seat: str, seat_from: str) -> bool:
+    if _size_selection_agrees(d, w, candidates):
+        return True
+    own = seat_for(w.kind, size_of(d, w.kind))
+    if ev is not None and w.kind == "bolt" and w.select == "small" and seat_from in ("text", "evidence") and seat in BORES \
+            and BORES.index(seat) > BORES.index(own):
+        # A clipped rival can disappear from the size comparison or appear shorter than the moving bolt.
+        # An upsized marked bore corroborates the smaller bolt when the images show every rival staying.
+        images = ev.ev if isinstance(ev, _Tracked) else ev
+        if images.filled(BORES) == [seat] and images.part_change(d) > MOVED \
+                and all(p is d or images.part_change(p) < STAYS for p in candidates):
+            return True
+    if ev is None or any(other is not d for other in candidates) or not ev.part_change(d) > MOVED:
+        return False
+    # A lone detection can satisfy an extreme size if the matching destination independently confirms it.
+    group = BORES if w.kind == "bolt" else POCKETS
+    ends = {"small": group[0], "large": group[-1]}
+    return own == ends.get(w.select) and ev.filled(group) == [own]
+
+
+def _plan_want(w: Want, dets, fixture_pose, ev, used: set, taken: set, fallback: bool, named: set,
+               prefer_compact_nut: bool = False) -> list[dict]:
     goals: list[dict] = []
     if True:
         n = {"all": 99}.get(w.count, w.count) if isinstance(w.count, str) else int(w.count)
@@ -598,6 +662,19 @@ def _plan_want(w: Want, dets, fixture_pose, ev, used: set, taken: set, fallback:
             rivals = named - {w.kind, "any"}
             mine = [d for d in cands if all(kind_scores(d)[k] <= kind_scores(d)[w.kind] for k in rivals)]
             cands = mine or [d for d in cands if all(kind_scores(d)[k] < 1.0 for k in rivals)]
+        size_comparison = w.seat != "tray" and w.select in SIZE_SELECTORS and w.kind in ("bolt", "nut")
+        named_size = w.size is not None and w.kind in ("bolt", "nut")
+        comparison_pool = cands
+        if size_comparison:
+            comparison_pool = list(cands)
+            # An edge-on part can be too weak to grasp from the survey but still provide a size comparison.
+            for d in dets:
+                if id(d) in used or d in cands:
+                    continue
+                scores = kind_scores(d)
+                strength = scores[w.kind]
+                if 0.4 <= strength < 1.0 and all(scores[k] <= strength for k in rivals):
+                    comparison_pool.append(d)
         if (w.count == "all" or (isinstance(w.count, int) and w.count > 1)) and w.kind in ("nut", "washer", "bolt"):
             pool = [d for d in dets if id(d) not in used]
             weak = [d for d in pool if kind_scores(d)[w.kind] >= 0.4]
@@ -605,7 +682,19 @@ def _plan_want(w: Want, dets, fixture_pose, ev, used: set, taken: set, fallback:
             # "both washers": the second may be a small one; the goal picture (if any) confirms it moves
             cands = weak if ev is not None else (strong if len(strong) >= n else weak)
         exact = isinstance(w.count, int) and w.count > 1 and len(cands) == w.count and w.kind != "any"
-        if ev is not None and not exact:
+        compact = []
+        if prefer_compact_nut and ev is not None and w.count == 1 and w.size is None and w.select is None:
+            # A bolt can split into a shank and a nut-sized blob. Prefer an isolated compact nut
+            # at a changed source over this long, narrow fragment, even if its change signal is weaker.
+            pockets = ev.filled(POCKETS)
+            if len(pockets) == 1:
+                compact = [d for d in dets if id(d) not in used and ev.part_change(d) >= STAYS
+                           and seat_for("nut", size_of(d, "nut")) == pockets[0]
+                           and (d["hole"] >= 0.12 or (ev.part_change(d) > MOVED and
+                                d["length"] < 1.85 * d["width"] and kind_scores(d)["nut"] >= 0.6))]
+        if len(compact) == 1:
+            cands = compact
+        elif ev is not None and not exact:
             others = [d for d in dets if any(kind_scores(d)[k] >= 1.0 for k in named - {w.kind, "any"})]
             sure = [d for d in cands if w.count == "all" and kind_scores(d)[w.kind] >= 1.0]
             cands = _by_evidence(cands, [d for d in dets if d not in others] if fallback else [], used, ev)
@@ -627,14 +716,23 @@ def _plan_want(w: Want, dets, fixture_pose, ev, used: set, taken: set, fallback:
         # several of the same kind: bigger first is not better in general; keep nearest-to-robot first (shorter moves)
         for d in sorted(chosen, key=lambda d: math.dist(d["xy"], (0.0, 0.0))) if len(chosen) > 1 else chosen:
             kind = w.kind if w.kind != "any" else _kind_of(d)
+            size = size_of(d, kind) if kind != "washer" else 33
+            if named_size and size != w.size:
+                continue
             seat, seat_from = _resolve_seat_src(w.seat, d, kind, ev, taken)
+            if (size_comparison or named_size) and seat_from == "evidence" and int(seat[-2:]) < size:
+                seat, seat_from = _resolve_seat_src(w.seat, d, kind, None, taken)
+            if size_comparison and not _size_selection_confirmed(d, w, comparison_pool, ev, seat, seat_from):
+                continue
             if seat != "tray" and seat in taken and w.on != "washer":
                 continue          # that seat is already used (placed earlier / planned above): never a second part
             used.add(id(d))
             if seat != "tray" and w.on != "washer":
                 taken.add(seat)
             goals.append({"part": d, "seat": seat, "kind": kind, "seat_from": seat_from,
-                          "size": size_of(d, kind) if kind != "washer" else 33,
+                          "size": size,
+                          **({"matching_size_select": w.select} if size_comparison and
+                             not named_size and w.seat.startswith("match") else {}),
                           **({"pose": w.pose} if w.pose else {}),
                           **({"on": "washer"} if w.on == "washer" and kind == "bolt" else {})})
     return goals
