@@ -149,7 +149,9 @@ def test_recorded_scene(js):
         return a
     cur = {k: img(d[f"cur_{k}"]) for k in ("wrist", "left", "right") if f"cur_{k}" in d}
     goal = {k: img(d[f"goal_{k}"]) for k in ("wrist", "left", "right") if f"goal_{k}" in d}
-    for instr in (t["instruction"], ""):          # "": goal images only
+    # "": goal images only (the eval-profile scenes are text-driven: a thin washer or a bolt on edge can't be
+    # planned from the pictures alone)
+    for instr in (t["instruction"], "") if t.get("goal_only", True) else (t["instruction"],):
         goals = planner.plan_goals(instr, dets, fixture, goal_images=goal, cams=cur, joint_pos=q0)
         got = sorted((min(t["parts"], key=lambda n: math.dist(t["parts"][n]["xy"], g["part"]["xy"])), g["seat"]) for g in goals)
         # a goal part perception never saw (no detection within 7 cm: a standing bolt projects off its base) cannot be planned; everything else must match

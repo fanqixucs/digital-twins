@@ -273,7 +273,10 @@ def kind_scores(d: dict) -> dict[str, float]:
     e = L / max(W, 1e-3)
     D = footprint(d)
     # a nut standing on a flat is elongated too (M30: 53 x 28 mm): short footprints need a clearly bolt-like ratio
-    bolt = 1.0 if (L > 0.075 and e > 1.5) or (L > 0.042 and e > 2.1) else (0.5 if L > 0.045 and e > 1.6 else 0.0)
+    # a nut standing on a flat is elongated too (M24: 52 x 24, M30: 53 x 28 mm): a short footprint needs a clearly
+    # bolt-like ratio (the M16 bolt lying: 58-67 x 15-25 mm, ratio >= 2.6)
+    bolt = 1.0 if (L > 0.075 and e > 1.5) or (L > 0.042 and e > 2.55) else (0.5 if L > 0.042 and e > 1.6 else 0.0)
+    on_edge = 0.035 < L < 0.08 and 0.018 < W < 0.034 and 1.4 < e < 2.55 and hole < 0.1
     washer = 0.0
     if 0.052 < D < 0.066 and abs(L - W) < 0.006 and hole > 0.27:
         washer = 1.0
@@ -288,6 +291,8 @@ def kind_scores(d: dict) -> dict[str, float]:
             nut = (1.0 if D >= 0.040 or hole < 0.25 else 0.5) * (1.0 if round_ else 0.6)
         elif 0.033 <= D < 0.036 and hole < 0.2:
             nut = 0.4
+    if on_edge and bolt < 1.0:
+        nut = max(nut, 0.6)
     return {"bolt": bolt, "nut": nut, "washer": washer}
 
 
@@ -374,6 +379,9 @@ class GoalEvidence:
         if not best:
             return float("nan")
         wrist = [s for w, s in best if w]
+        # wrist first (exact pose). Taking a side camera's change when the wrist shows none was tried: it lets a decoy
+        # next to a goal part "move" (side cameras jitter), so a thin washer may read as staying - count words
+        # ("both", "every") keep such parts instead (plan_goals)
         return wrist[0] if wrist else max(s for _, s in best)
 
     def part_change(self, d: dict) -> float:
@@ -535,12 +543,12 @@ def _plan_want(w: Want, dets, fixture_pose, ev, used: set, taken: set, fallback:
             strong = [d for d in pool if kind_scores(d)[w.kind] >= 1.0]
             # "both washers": the second may be a small one; the goal picture (if any) confirms it moves
             cands = weak if ev is not None else (strong if len(strong) >= n else weak)
-            if w.kind != "bolt" and ev is not None and len(cands) > 1:
-                moving = [d for d in cands if (ev.part_change(d) or 0) > 0.15]
-                cands = moving or cands
-        if ev is not None:
+        exact = isinstance(w.count, int) and w.count > 1 and len(cands) == w.count and w.kind != "any"
+        if ev is not None and not exact:
             others = [d for d in dets if any(kind_scores(d)[k] >= 1.0 for k in named - {w.kind, "any"})]
+            sure = [d for d in cands if w.count == "all" and kind_scores(d)[w.kind] >= 1.0]
             cands = _by_evidence(cands, [d for d in dets if d not in others] if fallback else [], used, ev)
+            cands += [d for d in sure if d not in cands]
             if not cands:
                 return []         # nothing that the goal picture moves: placing a part that stays would risk a decoy
         if ev is not None and w.seat.startswith("match") and w.kind in ("bolt", "nut") and len(cands) > n \
