@@ -183,8 +183,8 @@ def _engage_goal(p, obs, joints, goal) -> None:
     if near is not None and math.dist(near["xy"], det["xy"]) < REFIND:
         det = goal["part"] = near
     fb["goal"], p.target, fb["seat"] = goal, det, seat
-    if p.fixture is not None and tries < MAX_TRIES and math.dist(det["xy"], seat_xy(p.fixture, seat)) >= LEAVE_NEAR \
-            and p._plan_pick(joints):
+    near = p.fixture is not None and seat != "tray" and math.dist(det["xy"], seat_xy(p.fixture, seat)) < LEAVE_NEAR
+    if p.fixture is not None and tries < MAX_TRIES and not near and p._plan_pick(joints):   # a tray goal is never in the tray
         fb["goal_tries"][seat] = tries + 1
         p._say(f"fallback: planner goal {goal['kind']} at {np.round(det['xy'], 3).tolist()} -> {seat} (try {tries + 1})")
         p.phase = "fb_check"; return
