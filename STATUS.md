@@ -1,4 +1,4 @@
-# Status (Sat 28 Nov, 17:10)
+# Status (Sat 28 Nov, 19:20)
 
 **In short:** the pipeline works end to end:
 1. the organisers' data trains on Modal
@@ -13,6 +13,20 @@ The fix is **sim-generated training data**, which Devin is building now.
 - model load 2.1 s; `/act` p50 118 ms, p95 131 ms; peak memory 8.5 GiB
 
 Next submission possible from ~15:05.
+
+## 🔁 Main track is now a camera-based scripted policy (branch `emilija/scripted`)
+Like the top teams (DAVE #2 and the organisers both use perception + scripted motion; teams with only a trained VLA score ~0):
+1. find the fixture with the wrist camera (exact pose from the joint angles): median error 3.6 mm / 0.6 deg
+2. move to a survey pose, detect the parts from above (washer ~2 mm, nut ~8 mm, lying bolts ~1-2 cm)
+3. pick the part the instruction names, grasp top-down, check the grasp from the gripper reading, retry up to 3x
+4. place it (tray done; holes / hex pockets next)
+
+- **Tray task, local judged-settings runs: 7/8 and 11/12 successes, all at precision 100% (mean 86.8-90.8).**
+- Submitted Sat ~19:15: repo `fec938e` (branch `emilija/scripted`), model `digital-twins-rc/scripted` @ `6ca52ec`
+  (the policy loads no weights; the repo just holds its parameters).
+- Next: nut -> hex pocket (Emilija + Claude), bolt -> hole via a "digital twin" of Devin's planner (Devin), fixture-task
+  instruction parsing, then the leaning-bolt tray case.
+- The SmolVLA track (`main`, best 6.88) is now the fallback.
 
 ## 🏁 Leaderboard: run #103 scored **6.88** (clean1)
 Submitted 16:49, scored 17:01. Repo `f2ed606`, model `digital-twins-rc/smolvla` @ `d4625af` (clean1).
