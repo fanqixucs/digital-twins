@@ -185,6 +185,7 @@ def detect_parts(rgb: np.ndarray, joint_pos, fixture_pose=None, plane_dz: float 
         w_hi = np.ptp(perp[proj > hi - band]) if (proj > hi - band).sum() > 2 else 0.0
         w_lo = np.ptp(perp[proj < lo + band]) if (proj < lo + band).sum() > 2 else 0.0
         head_yaw = float(math.atan2(ax[1], ax[0])) if w_hi >= w_lo else float(math.atan2(-ax[1], -ax[0]))
+        head_end, tail_end = (c + ax * hi, c + ax * lo) if w_hi >= w_lo else (c + ax * lo, c + ax * hi)  # footprint ends
         # hex flats: 6-fold mean direction of the outline's edge normals (in the table plane)
         flat_yaw = 0.0
         if cnts:
@@ -194,7 +195,7 @@ def detect_parts(rgb: np.ndarray, joint_pos, fixture_pose=None, plane_dz: float 
                 e = np.roll(Q, -1, 0) - Q; L = np.linalg.norm(e, axis=1)
                 nrm = np.arctan2(-e[:, 0], e[:, 1])
                 flat_yaw = float(math.atan2((L * np.sin(6 * nrm)).sum(), (L * np.cos(6 * nrm)).sum()) / 6)
-        out.append({"xy": c.tolist(), "axis_yaw": float(math.atan2(ax[1], ax[0])), "head_yaw": head_yaw, "flat_yaw": flat_yaw,
+        out.append({"xy": c.tolist(), "axis_yaw": float(math.atan2(ax[1], ax[0])), "head_yaw": head_yaw, "head_end": head_end.tolist(), "tail_end": tail_end.tolist(), "flat_yaw": flat_yaw,
                     "length": float(proj.max() - proj.min()),
                     "width": float(perp.max() - perp.min()), "hole": hole, "pixels": int(len(xs)),
                     "uv": [float(xs.mean()), float(ys.mean())]})

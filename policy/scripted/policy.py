@@ -21,7 +21,7 @@ from PIL import Image
 
 from rc_sdk.policy import Policy
 
-from . import geom, ik, motion, perception
+from . import geom, ik, motion, perception, skill_hole
 
 try:
     from twin import EMPTY_GRIPPER, plan_in_twin
@@ -146,6 +146,7 @@ class ScriptedTray(Policy):
         self.segments = []
         self.memo = None
         self.log: list[str] = []
+        self.hole = None          # bolt -> hole skill state: grasp info, flips tried
 
     def load(self) -> None:
         geom.G()                       # read geometry.json once
@@ -275,6 +276,77 @@ class ScriptedTray(Policy):
         self._next_segment()
         self.phase = "twin"
 
+    # ---------------------------------------------------------------- bolt -> hole (skill_hole)
+    def _plan_hole(self, obs, joints, text: str) -> bool:
+        """Survey, pick the bolt the instruction names, plan the head grasp. False = fall back (twin)."""
+        if self.hole is None:
+            self.hole = {"attempts": 0, "flip": False}
+        if self.hole["attempts"] >= MAX_ATTEMPTS:
+            self.phase = "done"; return True
+        dets = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints)
+        bolts = [d for d in dets if _is_bolt(d)]
+        t = choose_target(bolts, text, "bolt", self._tray_xy()) if bolts else None
+        if t is None:
+            self._say(f"hole skill: no bolt among {len(dets)} parts"); return False
+        look = skill_hole.inspect_path(self._last_q(), t["xy"])
+        if look is None:
+            return self._plan_hole_grasp(t)
+        self.hole["survey_target"] = t
+        self._push(look, 1.0); self._hold(4, 1.0)
+        self.hole["look_q"] = look[-1]
+        self.phase = "hole_inspect"
+        return True
+
+    def _hole_inspect(self, obs, joints) -> None:
+        """Close-up look: re-detect the bolt (nearest the survey's estimate) and plan the grasp from it."""
+        if np.abs(joints - self.hole["look_q"]).max() > 0.01:
+            self._hold(3); return
+        t0 = self.hole["survey_target"]
+        dets = [d for d in perception.detect_parts(_rgb(obs["images"]["wrist"]), joints) if _is_bolt(d)]
+        near = [d for d in dets if math.dist(d["xy"], t0["xy"]) < 0.05]
+        t = max(near, key=lambda d: d["pixels"]) if near else t0
+        self._say(f"hole skill: close-up {'found' if near else 'missed'} the bolt: {[round(v, 3) for v in t['xy']]} "
+                  f"len {t['length']:.3f} (survey {t0['length']:.3f}), head {math.degrees(t['head_yaw']):.0f} deg "
+                  f"(survey {math.degrees(t0['head_yaw']):.0f})")
+        if not self._plan_hole_grasp(t):
+            self._say("hole skill: no grasp plan"); self.phase = "done"
+
+    def _plan_hole_grasp(self, t) -> bool:
+        bore = skill_hole.bore_for(t)
+        g = skill_hole.plan_grasp(self._last_q(), t, bore, head_flip=self.hole["flip"])
+        self._say(f"hole skill: bolt at {[round(v, 3) for v in t['xy']]} len {t['length']:.3f} -> {bore}; "
+                  f"head {math.degrees(t['head_yaw']):.0f} deg{' (flipped)' if self.hole['flip'] else ''}; grasp plan {'ok' if g else 'FAILED'}")
+        if g is None:
+            return False
+        path, info = g
+        self.hole.update(info=info, target=t)
+        self.hole["attempts"] += 1
+        for q, gr in path:
+            self.queue.append((q, gr))
+        self.gripper = path[-1][1]
+        self.phase = "hole_check"
+        return True
+
+    def _hole_check(self, grip: float) -> None:
+        info = self.hole["info"]
+        head = skill_hole.head_in_grip(grip, info["bore"])
+        self._say(f"hole skill: gripper {grip:.3f} after the grasp (head in grip: {head})")
+        if not (HELD[0] < grip < HELD[1]) or head is False:
+            if head is False:                    # closed on the shank: the head is at the other end
+                self.hole["flip"] = not self.hole["flip"]
+            self._hold(OPEN_STEPS, 1.0)
+            self._push(motion.joint_path(self._last_q(), perception.SURVEY_Q), 1.0); self._hold(6, 1.0)
+            self.phase = "survey"
+            return
+        ins = skill_hole.plan_insert(self._last_q(), info, self.fixture)
+        if ins is None:
+            self._say("hole skill: insert plan failed"); self.phase = "done"; return
+        for q, gr in ins:
+            self.queue.append((q, gr))
+        self.gripper = ins[-1][1]
+        self._push(motion.joint_path(self._last_q(), perception.SURVEY_Q), 1.0)
+        self.phase = "hole_insert"
+
     def _next_segment(self) -> None:
         for q, g in self.segments.pop(0):
             self.queue.append((q, g))
@@ -295,6 +367,8 @@ class ScriptedTray(Policy):
                 self._hold(4); return
             text = (obs.get("instruction") or "").lower()
             if "tray" not in text:
+                if ("hole" in text or "bore" in text) and "bolt" in _kinds(text) and self._plan_hole(obs, joints, text):
+                    return
                 if plan_in_twin is not None and ("hole" in text or "pocket" in text):
                     self._plan_fixture(obs, joints); return
                 self._say(f"not a tray task ({text[:60]!r}); holding still"); self.phase = "done"; return
@@ -325,6 +399,13 @@ class ScriptedTray(Policy):
                 self.blocked = grip >= HELD[1]
                 self._push(motion.joint_path(self._last_q(), perception.SURVEY_Q), 1.0); self._hold(6, 1.0)
                 self.phase = "survey" if self.attempts < MAX_ATTEMPTS else "done"
+        elif self.phase == "hole_inspect":
+            self._hole_inspect(obs, joints)
+        elif self.phase == "hole_check":
+            self._hole_check(grip)
+        elif self.phase == "hole_insert":
+            self._say("bolt released over its bore")
+            self.phase = "done"
         elif self.phase == "twin":
             if self.gripper < 0.5 and grip <= EMPTY_GRIPPER:        # closed on nothing: re-perceive and re-plan
                 self._say(f"twin grasp empty (gripper {grip:.2f}); re-planning")
