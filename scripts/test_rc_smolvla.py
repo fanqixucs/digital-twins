@@ -98,6 +98,30 @@ class RCSmolVLATest(unittest.TestCase):
                 self.predict([[0.0] * 7] * 50)
                 self.assertEqual(len(self.policy.act(self.observation(episode_id=value))["actions"]), expected)
 
+    def test_budget_reserves_warmup_and_p95_and_resets_by_episode(self):
+        self.predict([[0.0] * 6 + [1.0]] * 10)
+        with patch("policy.rc_smolvla._jpeg_chw"), patch("policy.rc_smolvla.time.perf_counter", return_value=0):
+            for i in range(335):
+                self.policy.act(self.observation(step=i * 10))
+            self.assertEqual(self.policy.policy.predict_action_chunk.call_count, 335)
+            for i in range(335, 337):
+                actions = self.policy.act(self.observation(step=i * 10))["actions"]
+                self.assertEqual(len(actions), 10)
+                self.assertTrue(all(a["values"] == [0.0] * 6 and a["gripper"] == 0.4 for a in actions))
+            self.assertEqual(self.policy.policy.predict_action_chunk.call_count, 335)
+            self.policy.act(self.observation(episode_id="new"))
+            self.assertEqual(self.policy.policy.predict_action_chunk.call_count, 336)
+
+    def test_budget_charges_slow_inference_and_does_not_charge_a_retry(self):
+        self.predict([[0.0] * 6 + [1.0]] * 10)
+        with patch("policy.rc_smolvla.time.perf_counter", side_effect=[0, 59.9]) as clock:
+            obs = self.observation()
+            first = self.policy.act(obs)
+            self.assertIs(self.policy.act(obs), first)
+            self.assertEqual(len(self.policy.act(self.observation(step=10))["actions"]), 10)
+            self.assertEqual(clock.call_count, 2)
+        self.policy.policy.predict_action_chunk.assert_called_once()
+
 
 class SafetyLayerTest(unittest.TestCase):
     """policy/safety.py keeps steps inside contestants/SAFETY.md (protective stops end a repetition)."""
@@ -139,12 +163,24 @@ class SafetyLayerTest(unittest.TestCase):
         large = small.copy()
         large[:, 0] += 1.0
         actions = _make_chunk(large, self.home, 10)
-        self.assertTrue(0 < len(actions) < 10)
+        self.assertEqual(len(actions), 10)
+        self.assertTrue(np.any(actions[0]["values"]))
+        self.assertFalse(np.any(actions[-1]["values"]))
         target = self.home.copy()
         for action in actions:
             target += action["values"]
             self.assertLessEqual(np.linalg.norm(self.s.flange(target) - self.s.flange(self.home)),
                                  self.s.MAX_FLANGE_GAP)
+
+    def test_joint_limit_holds_for_the_remaining_chunk_without_moving_gripper(self):
+        from policy.rc_smolvla import _make_chunk
+        q = self.home.copy()
+        q[2] = self.s.J3_RANGE[0] + 0.02
+        target = q.copy()
+        target[2] -= 0.05
+        actions = _make_chunk(np.tile([*target, 1.0], (10, 1)), q, 10, gripper=0.4)
+        self.assertEqual(len(actions), 10)
+        self.assertTrue(all(a["values"] == [0.0] * 6 and a["gripper"] == 0.4 for a in actions))
 
     def test_outside_soft_margin_cannot_step_farther_out(self):
         q = self.home.copy()
@@ -173,8 +209,9 @@ class SafetyLayerTest(unittest.TestCase):
         commanded = commanded + [0, 0, 0, 0, 0, 0.05]
         actions = policy.act(obs(2, lagging))["actions"]
         self.assertEqual(scripted.call_count, 2)
-        self.assertEqual(len(actions), 1)
+        self.assertEqual(len(actions), policy.actions_per_call)
         self.assertEqual(actions[0]["gripper"], 0.4)
+        self.assertTrue(all(a["values"] == [0.0] * 6 and a["gripper"] == 0.4 for a in actions[1:]))
         flange = self.s.flange
         self.assertLess(np.linalg.norm(flange(commanded + actions[0]["values"]) - flange(lagging)),
                         np.linalg.norm(flange(commanded) - flange(lagging)))

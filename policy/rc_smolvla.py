@@ -44,6 +44,9 @@ CAMERA_SLOTS = {
     "wrist": "observation.images.camera3",
 }
 DEFAULT_ACTIONS_PER_CALL = 10
+INFERENCE_BUDGET_S = 60.0
+INFERENCE_P95_S = 0.131
+FIRST_CALL_WARMUP_S = 16.0
 JOINT_LIMITS = np.array([2 * np.pi, 2 * np.pi, np.deg2rad(160), 2 * np.pi, 2 * np.pi, 2 * np.pi])
 
 
@@ -68,8 +71,12 @@ def _joint_delta(delta, gripper: float) -> dict:
     return {"type": "joint_delta", "values": [float(v) for v in delta], "gripper": gripper}
 
 
+def _hold_actions(count: int, gripper: float) -> list[dict]:
+    return [_joint_delta([0.0] * 6, gripper) for _ in range(count)]
+
+
 def _make_chunk(predicted: np.ndarray, measured: np.ndarray, limit: int,
-                commanded: np.ndarray | None = None) -> list[dict]:
+                commanded: np.ndarray | None = None, *, gripper: float = 0.0) -> list[dict]:
     if predicted.ndim == 3 and predicted.shape[0] == 1:
         predicted = predicted[0]
     if predicted.ndim != 2 or predicted.shape[1] != 7:
@@ -85,15 +92,16 @@ def _make_chunk(predicted: np.ndarray, measured: np.ndarray, limit: int,
         delta = np.clip(absolute - target, -MAX_JOINT_DELTA, MAX_JOINT_DELTA)
         delta, ok = limit_step(commanded, delta)
         if not ok:
-            break
+            return actions + _hold_actions(limit - len(actions), gripper)
         delta, gap_limited = cap_target_gap(commanded, delta, measured_flange)
         if gap_limited and not np.any(delta):
-            break
+            return actions + _hold_actions(limit - len(actions), gripper)
         target = target + delta
         commanded = commanded + delta
-        actions.append(_joint_delta(delta, float(np.clip(row[6], 0.0, 1.0))))
+        gripper = float(np.clip(row[6], 0.0, 1.0))
+        actions.append(_joint_delta(delta, gripper))
         if gap_limited:
-            break
+            return actions + _hold_actions(limit - len(actions), gripper)
     return actions
 
 
@@ -104,6 +112,7 @@ class RCSmolVLA(Policy):
         self._gripper = 0.0
         self._memo: tuple[Any, Any, dict[str, Any]] | None = None
         self._last_chunk: tuple[int, np.ndarray, list[dict]] | None = None
+        self._inference_spent_s = 0.0
 
     def load(self) -> None:
         from lerobot.configs.policies import PreTrainedConfig
@@ -146,6 +155,7 @@ class RCSmolVLA(Policy):
             self._episode = episode_id
             self._gripper = 0.0
             self._last_chunk = None
+            self._inference_spent_s = 0.0
             self.policy.reset()
 
         t0 = time.time()
@@ -156,10 +166,11 @@ class RCSmolVLA(Policy):
             recovery = recover_target(joints, commanded, MAX_JOINT_DELTA)
             if recovery is not None:
                 actions = [_joint_delta(recovery, self._gripper)]
+                actions += _hold_actions(self.actions_per_call - 1, self._gripper)
             else:
                 actions = self._predict(obs, joints, commanded)
         if not actions:
-            actions = [_joint_delta([0.0] * 6, self._gripper)]
+            actions = _hold_actions(1, self._gripper)
         self._last_chunk = (step, commanded, actions) if type(step) is int and joints is not None else None
         out = {"type": "action_chunk", "actions": actions}
         if type(step) is int and step % 100 < len(actions):
@@ -194,6 +205,12 @@ class RCSmolVLA(Policy):
         instruction = obs.get("instruction")
         if not isinstance(instruction, str) or not instruction.strip():
             return []
+        allowance = INFERENCE_P95_S
+        if self._inference_spent_s == 0.0:
+            allowance += FIRST_CALL_WARMUP_S
+        if self._inference_spent_s + allowance > INFERENCE_BUDGET_S:
+            return _hold_actions(self.actions_per_call, self._gripper)
+        start = time.perf_counter()
         frame: dict[str, Any] = {
             "observation.state": torch.tensor([*joints, self._gripper], dtype=torch.float32),
             "task": instruction,
@@ -203,8 +220,12 @@ class RCSmolVLA(Policy):
                 frame[slot] = _jpeg_chw(obs["images"][view])
         except (KeyError, TypeError, ValueError, OSError, Image.DecompressionBombError):
             return []
-        batch = self.preprocess(frame)
-        with torch.inference_mode():
-            chunk = self.policy.predict_action_chunk(batch)       # [1, T, 7], normalised
-            chunk = self.postprocess(chunk)                       # absolute joint angles + gripper
-        return _make_chunk(chunk.detach().float().cpu().numpy(), joints, self.actions_per_call, commanded)
+        try:
+            batch = self.preprocess(frame)
+            with torch.inference_mode():
+                chunk = self.policy.predict_action_chunk(batch)       # [1, T, 7], normalised
+                chunk = self.postprocess(chunk)                       # absolute joint angles + gripper
+            return _make_chunk(chunk.detach().float().cpu().numpy(), joints, self.actions_per_call, commanded,
+                               gripper=self._gripper)
+        finally:
+            self._inference_spent_s += max(allowance, time.perf_counter() - start)

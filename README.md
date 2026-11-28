@@ -51,8 +51,9 @@ This repo is private, so either make it public at submit time, or push the submi
 3. Use the current contestant pack's practice tool on both public tasks and reserved seeds (see
    [the policy contract](docs/02-policy-contract.md#testing-locally-before-a-human-submits)). Keep the `/act` budget
    under **60 s** per repetition. `RC_ACTIONS_PER_CALL` controls chunk size for local eval (default **10**, valid range
-   1–16); the safety guard can end chunks earlier, which calls inference more often. Don't assume the judge
-   sets custom variables.
+   1–16); the safety guard holds the rest of a blocked chunk rather than requesting an early inference.
+   The policy also stops starting inference when another call would exceed its estimated 60 s budget.
+   Don't assume the judge sets custom variables.
 
 **Run #40** loaded the stage-2 checkpoint and completed all eight public repetitions at 1,200 steps with no
 credited progress. The Modal/Hub warnings came from training scripts, and the weight snapshot's ONNX files were
