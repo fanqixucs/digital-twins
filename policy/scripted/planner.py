@@ -103,6 +103,14 @@ def _adj_select(adj: str | None) -> str | None:
 
 _NEG_RE = re.compile(r"\b(?:leave|leaving|not|except|without|ignore|ignoring|avoid|avoiding|don't|do not|never|"
                      r"other than|apart from|instead of)\s+(?:(?:the|any|all|of|those|these|other|two|loose)\s+)*$")
+# "all parts but the bolt", "everything but the nuts": "but" means "except" only after all / every / everything
+_BUT_RE = re.compile(r"\b(?:all|every|everything|each)\b.{0,30}?\bbut\s+(?:(?:the|any|those|these)\s+)*$")
+
+
+def _is_negated(t: str, start: int) -> bool:
+    return bool(_NEG_RE.search(t[max(0, start - 30): start]) or _BUT_RE.search(t[max(0, start - 45): start]))
+
+
 _STANDING_RE = re.compile(r"\b(?:upright|standing|stand(?:s|ing)?\b|on its head|head[- ]down|vertical(?:ly)?|"
                           r"on end|head first)")
 
@@ -117,7 +125,7 @@ def negated_kinds(text: str) -> set[str]:
     t = " " + (text or "").lower().replace("’", "'") + " "
     out = set()
     for m in _PART_RE.finditer(t):
-        if _NEG_RE.search(t[max(0, m.start() - 30): m.start()]):
+        if _is_negated(t, m.start()):
             out.add(_KIND_WORDS[m.group("kind")])
     return out - {"any"}
 
@@ -132,7 +140,7 @@ def parse_instruction(text: str) -> list[Want]:
     skip: list[tuple[int, int]] = []          # "the bolt nearer the tray": that tray is not a seat
     for m in _PART_RE.finditer(t):
         kind = _KIND_WORDS[m.group("kind")]
-        if _NEG_RE.search(t[max(0, m.start() - 30): m.start()]):
+        if _is_negated(t, m.start()):
             continue                      # "leave the nuts", "not the washer", "without the clutter"
         det = (m.group("det") or "").strip().split()
         det = det[0] if det else ""
@@ -298,7 +306,8 @@ def kind_scores(d: dict) -> dict[str, float]:
             nut = 0.4
     if on_edge and bolt < 1.0:
         nut = max(nut, 0.6)
-    return {"bolt": bolt, "nut": nut, "washer": washer}
+    # "any" (e.g. "all parts but the bolt"): as likely a task part as its best kind
+    return {"bolt": bolt, "nut": nut, "washer": washer, "any": max(bolt, nut, washer)}
 
 
 def size_of(d: dict, kind: str) -> int:

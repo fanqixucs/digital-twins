@@ -458,8 +458,11 @@ class ScriptedTray(Policy):
                         self.phase = "measure"; return
             while self.goal is not None and self.placed > len(self.done_goals):   # a skill / the tray path placed it
                 self.done_goals.append({"kind": self.goal["kind"], "seat": self.goal["seat"]})
-            goals = skill_washer.restack(text, planner.plan_goals(text, dets, self.fixture, evidence=self.evidence,
-                                                                  done=self.done_goals, track=self.track), dets)
+            try:   # a planner crash must not end the episode: no goals -> the fallback / retry loop takes over
+                goals = skill_washer.restack(text, planner.plan_goals(text, dets, self.fixture, evidence=self.evidence,
+                                                                      done=self.done_goals, track=self.track), dets)
+            except Exception as exc:
+                self._say(f"planner error {exc!r}; no goals"); goals = []
             if self.placed >= MAX_GOALS:
                 goals = []
             self.track = [g["part"]["xy"] for g in goals] + self.track[:6]
