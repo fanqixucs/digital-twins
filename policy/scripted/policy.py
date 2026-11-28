@@ -43,6 +43,7 @@ HELD = (0.12, 0.92)    # proprio gripper after closing: ~0.07 = closed on nothin
 SETTLE_STEPS = 6       # let the arm (which lags its command ~1 step) reach the bottom before closing
 MAX_ATTEMPTS = 3
 CHUNK = 16
+LOOK_Z = 0.22          # gripperframe height for close-up size checks ("the smaller bolt")
 
 
 def _rgb(b64: str) -> np.ndarray:
@@ -107,16 +108,41 @@ def fixture_parts(dets: list[dict]) -> list[dict] | None:
     return parts
 
 
+SIZE_WORDS = ("smaller", "shorter", "smallest", "shortest", "small ", "larger", "longer", "largest", "longest",
+              "bigger", "biggest", "large ", "big ", "long ")
+
+
+def _pool(dets: list[dict], kind: str) -> list[dict]:
+    pool = {"washer": [d for d in dets if _is_ring(d)], "nut": [d for d in dets if _is_nut(d)],
+            "bolt": [d for d in dets if _is_bolt(d)]}[kind]
+    if not pool:   # fall back on size alone
+        pool = [d for d in dets if (0.045 < d["length"] < 0.08)] if kind != "bolt" else dets
+    return pool
+
+
+def _joined_length(main: dict, near: list[dict]) -> float:
+    """Length of a part seen in pieces (a bolt split by glare or a dark head): the extent, along the main piece's axis,
+    of every piece lying on that axis line."""
+    ax = np.array([math.cos(main["axis_yaw"]), math.sin(main["axis_yaw"])])
+    c = np.asarray(main["xy"], float)
+    ends = []
+    for z in near:
+        r = np.asarray(z["xy"], float) - c
+        if abs(r @ np.array([-ax[1], ax[0]])) > 0.015 or np.linalg.norm(r) > 0.08:
+            continue
+        za = np.array([math.cos(z["axis_yaw"]), math.sin(z["axis_yaw"])])
+        for sgn in (-1, 1):
+            ends.append(float((r + sgn * za * z["length"] / 2) @ ax))
+    return max(ends) - min(ends) if ends else main["length"]
+
+
 def choose_target(dets: list[dict], instruction: str, kind: str | None = None, tray_xy=None) -> dict | None:
     """The part the instruction asks for, among the detections."""
     if not dets:
         return None
     text = (instruction or "").lower()
     kind = kind or _kinds(text)[0]
-    pool = {"washer": [d for d in dets if _is_ring(d)], "nut": [d for d in dets if _is_nut(d)],
-            "bolt": [d for d in dets if _is_bolt(d)]}[kind]
-    if not pool:   # fall back on size alone
-        pool = [d for d in dets if (0.045 < d["length"] < 0.08)] if kind != "bolt" else dets
+    pool = _pool(dets, kind)
     if not pool:
         return None
     if tray_xy is not None and ("nearer" in text or "closer" in text or "nearest" in text):
@@ -144,6 +170,9 @@ class ScriptedTray(Policy):
         self.blocked = False
         self.todo = None
         self.segments = []
+        self.looks = []
+        self.look_q = None
+        self.cands = []
         self.memo = None
         self.log: list[str] = []
 
@@ -213,6 +242,30 @@ class ScriptedTray(Policy):
         self.grasp_R = R
         return True
 
+    def _look_q(self, xy, q0):
+        """Joints that put the wrist camera straight above xy at LOOK_Z (camera axis on the part)."""
+        R, tgt = ik.rot_topdown(_tool_yaw(q0)), np.asarray(xy, float)
+        g, q = tgt.copy(), np.asarray(q0, float)
+        for _ in range(3):
+            q = ik.solve([g[0], g[1], LOOK_Z], R, q)
+            if q is None:
+                return None
+            hit = geom.to_plane(geom.wrist_camera(q), geom.focal("wrist"), np.array([[320.0, 180.0]]), perception.TABLE_Z)[0, :2]
+            g = g + (tgt - hit)
+        return q
+
+    def _next_look(self) -> bool:
+        """Queue the move to the next candidate's close-up. False when none is left."""
+        while self.looks:
+            d = self.looks[0]
+            q = self._look_q(d["xy"], self._last_q())
+            if q is not None:
+                self._push(motion.joint_path(self._last_q(), q), 1.0); self._hold(SETTLE_STEPS, 1.0)
+                self.look_q = q
+                return True
+            self.looks.pop(0)
+        return False
+
     def _tray_xy(self):
         if self.fixture is None:
             return None
@@ -280,6 +333,13 @@ class ScriptedTray(Policy):
             self.queue.append((q, g))
         self.gripper = self.queue[-1][1] if self.queue else self.gripper
 
+    def _pick_target(self, text, dets, joints) -> None:
+        self._say(f"survey: {len(dets)} parts; target {None if self.target is None else {k: (round(v, 3) if isinstance(v, float) else v) for k, v in self.target.items() if k in ('xy', 'length', 'width', 'hole')}}")
+        if self.target is None or not self._plan_pick(joints):
+            self._say("no target / no plan; holding"); self.phase = "done"; return
+        self.attempts += 1
+        self.phase = "check"
+
     def _step(self, obs) -> None:
         joints = np.asarray(obs["proprio"]["joint_pos"], float)
         grip = float(obs["proprio"]["gripper"])
@@ -303,12 +363,33 @@ class ScriptedTray(Policy):
             if not self.todo:
                 self.phase = "done"; return
             dets = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints)
+            pool = _pool(dets, self.todo[0]) if dets else []
+            if self.todo[0] == "bolt":   # survey sizes are unreliable: measure anything bolt-like, classify after
+                pool = [d for d in dets if d["hole"] <= 0.05 and d["length"] > 0.025]
+            if len(pool) > 1 and any(w in text + " " for w in SIZE_WORDS):
+                # sizes from the survey are unreliable far from the camera: measure each candidate close up first
+                self.cands, self.looks = pool, list(pool)
+                self._say(f"survey: {len(dets)} parts, {len(pool)} {self.todo[0]} candidates; measuring close up")
+                if self._next_look():
+                    self.phase = "measure"; return
             self.target = choose_target(dets, text, self.todo[0], self._tray_xy())
-            self._say(f"survey: {len(dets)} parts; target {None if self.target is None else {k: (round(v, 3) if isinstance(v, float) else v) for k, v in self.target.items() if k in ('xy', 'length', 'width', 'hole')}}")
-            if self.target is None or not self._plan_pick(joints):
-                self._say("no target / no plan; holding"); self.phase = "done"; return
-            self.attempts += 1
-            self.phase = "check"
+            self._pick_target(text, dets, joints)
+        elif self.phase == "measure":
+            if self.look_q is not None and np.abs(joints - self.look_q).max() > 0.01:
+                self._hold(2); return
+            d = self.looks.pop(0)
+            near = [z for z in perception.detect_parts(_rgb(obs["images"]["wrist"]), joints)
+                    if math.hypot(z["xy"][0] - d["xy"][0], z["xy"][1] - d["xy"][1]) < 0.06]
+            if near:
+                b = max(near, key=lambda z: z["pixels"])
+                length = _joined_length(b, near)
+                self._say(f"close-up {[round(v, 3) for v in d['xy']]}: length {d['length']:.3f} -> {length:.3f}")
+                d.update(xy=b["xy"], length=length, width=b["width"], axis_yaw=b["axis_yaw"], head_yaw=b["head_yaw"])
+            if self._next_look():
+                return
+            text = (obs.get("instruction") or "").lower()
+            self.target = choose_target(self.cands, text, self.todo[0], self._tray_xy())
+            self._pick_target(text, self.cands, joints)
         elif self.phase == "check":
             if HELD[0] < grip < HELD[1]:
                 self._say(f"grasp ok (gripper {grip:.2f}); placing")
