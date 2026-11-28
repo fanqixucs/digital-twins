@@ -23,7 +23,15 @@ RETRY_UNTIL = 850           # last step a full retry may start (successes take 2
 MAX_ROUNDS = 6              # re-survey / re-plan / retry rounds per episode
 SEATED = 0.25               # changed fraction at a seat vs the first survey view: a part arrived there
 SEAT_R = {"tray": 0.06}     # seat check radius (m); holes / pockets 0.018
-SEAT_DET = 0.015            # a hole / pocket counts as filled only with a detected part this close to its centre
+SEAT_DET = 0.02             # a hole / pocket counts as filled only with a detected part this close to its centre
+
+
+def seen_xy(joints, p3):
+    """Where perception.detect_parts (table-plane projection) reports a part at base-frame point p3."""
+    c = geom.wrist_camera(joints)[:3, 3]
+    z0 = perception.TABLE_Z + 0.01
+    t = (c[2] - z0) / (c[2] - p3[2])
+    return (c[0] + t * (p3[0] - c[0]), c[1] + t * (p3[1] - c[1]))
 SIZE_TOL = 0.2              # a named size matches a detection within 20 % of the part's footprint
 SEAT_TOL = 0.15             # an unnamed size: the measured footprint is within 15 % of the seat's part
 GAP = 0.15                  # "smaller" / "larger": the winner is at least 15 % apart from the runner-up
@@ -197,7 +205,7 @@ def seated(p, obs, joints, seats, dets) -> set[str]:
     for s in seats:
         x, y, z = seat_world(p.fixture, s)
         ch = ev.change_at((x, y, z), SEAT_R.get(s, 0.018))
-        on = s == "tray" or any(math.dist(d["xy"], (x, y)) < SEAT_DET for d in dets)
+        on = s == "tray" or any(math.dist(d["xy"], seen_xy(joints, (x, y, z))) < SEAT_DET for d in dets)
         if ch > SEATED and on:                       # nan (no view of it) is not counted
             out.add(s)
     return out
@@ -222,7 +230,7 @@ def _review(p, obs, joints) -> None:
     fb["seated"] = ok
     if seats:
         for s in seats:
-            sx, sy, _ = seat_world(p.fixture, s)
+            sx, sy = seen_xy(joints, seat_world(p.fixture, s))
             near = [(round(math.dist(d["xy"], (sx, sy)), 3), round(d["length"], 3), round(d["width"], 3),
                      round(d.get("hole", 0), 2)) for d in dets if math.dist(d["xy"], (sx, sy)) < 0.08]
             p._say(f"check {s}: dets near (dist, len, width, hole) {near}")
