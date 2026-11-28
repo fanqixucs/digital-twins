@@ -1,13 +1,10 @@
 # Status (Sat 28 Nov, 22:20)
 
 ## Where we are
-- **Best leaderboard score: 13.00** (run #124, scripted policy).
-  - `bolt_to_tray` **101.24**: 4 of 4 successes at 100% precision.
-  - `bolt_and_nut_to_fixture` 0.
-  - Hidden tasks 0 / 1.86 / 0 / 0.
-- **Main track: the camera-based scripted policy** (`policy/scripted/`). No AI model inside: cameras → geometry → planned arm motion.
-- **Everything is on `main`.** `main` = branch `emilija/scripted` + Mani's run-124 fixes (PR #5). `manifest.json` points at `policy.scripted.policy:ScriptedTray`.
-- **Why 13 and not more:** hidden tasks are 75% of the score, and most of them need **holes and hex pockets**, not the tray. That's the gap we're closing now.
+- **Best leaderboard score: 26.82** (run #142, Sat 20:31): `bolt_to_tray` 101.24 (4/4), `bolt_and_nut_to_fixture` 25.08, hidden 0 / 3.69 / 0 / 55.16.
+- Run #14x (submitted 21:45, `90ad82b`: hole v3 + pocket v2 + planner v2) is scoring. Next candidate adds washer skills, speed-up, retries.
+- **Main track: the camera-based scripted policy** (`policy/scripted/`): cameras → planner → per-seat skills (tray, holes, hex pockets, washers). `manifest.json` → `policy.scripted.policy:ScriptedTray`.
+- **The gap:** hidden tasks are 75% of the score; hidden 1 and 3 have scored 0 in every run.
 
 ## Plan: tonight → Sun morning (submissions close Sun 12:30)
 **Tonight**
