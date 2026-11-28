@@ -4,7 +4,10 @@ Reality Check: fine-tune SmolVLA on the organisers' real-arm dataset, on a rente
 Run from this folder:
     modal run modal_train.py::inspect_data                       # no GPU: prints the dataset's features
     modal run modal_train.py::train --tag smoke --steps 20 --save-freq 20          # ~5 min smoke test
-    modal run --detach modal_train.py::train --tag rc-smolvla-v1 --steps 6000      # the real run (ask first)
+
+Staged training (each stage continues from the previous one's last checkpoint, so nothing is wasted):
+    modal run --detach modal_train.py::train --tag stage1 --steps 1500 --save-freq 500
+    modal run --detach modal_train.py::train --tag stage2 --steps 3000 --init-from stage1
 
 What it trains:
     dataset  w3joe/reality-check-dataset @ v3.0 (90 real UR12e episodes, 20 Hz, cameras left/right/wrist)
@@ -90,11 +93,18 @@ def train(
     log_freq: int = 50,
     warmup_steps: int = 200,
     augment: bool = True,
+    init_from: str = "",          # tag of an earlier run: start from its last checkpoint instead of smolvla_base
 ):
     out_dir = f"{VOL_PATH}/train/{tag}"
+    start = "lerobot/smolvla_base"
+    if init_from:
+        start = f"{VOL_PATH}/train/{init_from}/checkpoints/last/pretrained_model"
+        if not Path(start, "config.json").is_file():
+            raise FileNotFoundError(f"no checkpoint at {start}")
+    print(f"Starting weights: {start}", flush=True)
     cmd = [
         "lerobot-train",
-        "--policy.path=lerobot/smolvla_base",
+        f"--policy.path={start}",
         "--policy.push_to_hub=false",
         "--policy.device=cuda",
         f"--dataset.repo_id={DATASET}",
