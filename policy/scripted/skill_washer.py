@@ -37,9 +37,10 @@ RELEASE_GAP = 0.003       # washer bottom this far above the block top when we l
 OVER_TIP = 0.008          # washer bottom this far below a standing bolt's tip when we let go
 BOLT_LOOK_DIST = 0.22     # camera -> bolt tip
 SEAT_LOOK_DIST, SEAT_PIXEL = 0.20, (320, 100)   # bore close-up (seat_refine's intended view)
-MAX_SEAT_FIX = 0.012      # trust a measured bore centre this close to the fixture-fit prior
+MAX_SEAT_FIX = 0.008      # trust a measured bore centre this close to the fixture-fit prior
 HELD = (0.12, 0.92)
 MAX_ATTEMPTS = 3
+MAX_TRIES = 5             # parts looked at close up before giving up on finding the washer
 CLOSE_STEPS, OPEN_STEPS, SETTLE = 16, 10, 6
 ON_BOLT = re.compile(r"\bwashers?\b.*\b(onto|on to|on top of|over|on|down)\s+(?:the\s+|a\s+)?(?:standing\s+|upright\s+)?(bolt|screw)")
 
@@ -99,8 +100,9 @@ def restack(text: str, goals: list[dict], dets=()) -> list[dict]:
     for g in goals:
         if g.get("kind") == "washer":
             taken = [h["part"] for h in goals if h is not g]
-            g = {**g, "alts": sorted((d for d in dets if not _same(d, g["part"]) and not any(_same(d, x) for x in taken)),
-                                     key=_ringness, reverse=True)}
+            # parts of the other goals last: the planner may have swapped the washer and the bolt
+            g = {**g, "alts": sorted((d for d in dets if not _same(d, g["part"])),
+                                     key=lambda d: (not any(_same(d, x) for x in taken), _ringness(d)), reverse=True)}
         out.append(g)
     return out
 
@@ -232,7 +234,7 @@ def plan_place(q0, xy, bottom_z: float, size: int, slow: float = 0.003):
     out += _steps(up, 0.0)
     for target, step in (([xy[0], xy[1], CARRY_Z], None), ([xy[0], xy[1], z_rel + 0.03], None),
                          ([xy[0], xy[1], z_rel], slow)):
-        seg = (motion.move_to(out[-1][0], target, R) if step is None and target[2] == CARRY_Z
+        seg = (motion.move_to(out[-1][0], target, R) if step is None and target[2] == CARRY_Z and size > 20
                else motion.cart_path(out[-1][0], target, R, **({"step": step} if step else {})))
         if seg is None:
             return None
@@ -317,8 +319,10 @@ def _look_seat(policy, seat):
 
 def _measure_seat(policy, obs, joints):
     st = _state(policy)
-    if np.abs(np.asarray(joints) - st.look_q).max() > 0.01:
+    st.waits = getattr(st, "waits", 0) + 1
+    if np.abs(np.asarray(joints) - st.look_q).max() > (0.002 if st.waits < 12 else 0.01):   # fully settled view
         policy._hold(3); return
+    st.waits = 0
     seat = st.goal["seat"]
     sx, sy, *_ = seat_pose(policy.fixture, seat)
     try:
@@ -392,6 +396,19 @@ def _look_washer(policy):
     return None
 
 
+def _seen_here(obs, joints, st) -> list[dict]:
+    """Washer-sized parts in this close-up that the survey missed (near the arm's shadow / the image edge)."""
+    from .perception import detect_parts
+    try:
+        dets = detect_parts(_rgb(obs), joints, local=True)
+    except Exception:
+        return []
+    old = st.tried + st.alts + [st.washer]
+    lo = min(WASHERS[s_][0] for s_ in _fits(st)) - 0.012
+    new = [d for d in dets if d["length"] > lo and d["length"] < 0.075 and not any(_same(d, o) for o in old)]
+    return sorted(new, key=_ringness, reverse=True)
+
+
 def _measure_and_pick(policy, obs, joints):
     st = _state(policy)
     if np.abs(np.asarray(joints) - st.look_q).max() > 0.01:
@@ -399,15 +416,17 @@ def _measure_and_pick(policy, obs, joints):
     m = measure_ring(_rgb(obs), joints, st.washer["xy"])
     policy._say(f"washer: close-up {m and {k: (round(v, 4) if isinstance(v, float) else v) for k, v in m.items()}}")
     ok = m is not None and m["off"] < 0.04 and m["ring"] and m["size"] in _fits(st)
-    if not ok and st.alts:
+    if not ok and len(st.tried) < MAX_TRIES:
+        st.alts = _seen_here(obs, joints, st) + st.alts
+    if not ok and st.alts and len(st.tried) < MAX_TRIES:
         st.tried.append(st.washer)
         st.washer = dict(st.alts.pop(0))
         policy._say("washer: not the washer close up; trying the next part")
         if _look_washer(policy) is False:
             policy.phase = "done"
         return
-    if not ok and m is not None and m["ring"] and m["size"] not in _fits(st):
-        policy._say(f"washer: only an M{m['size']} washer found; holding"); policy.phase = "done"; return
+    if not ok:      # never carry a part that isn't the washer (a bolt / wrong-size washer on the seat fails both goals)
+        policy._say("washer: no matching washer close up; holding"); policy.phase = "done"; return
     if m is not None and m["off"] < 0.04:
         st.washer["xy"], st.size = m["xy"], m["size"]
     else:
