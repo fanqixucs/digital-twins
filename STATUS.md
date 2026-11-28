@@ -39,7 +39,6 @@ Timing is fine: ~0.2 s per call, ~23 s of the 60 s `/act` budget per attempt.
 - **Code:** `policy/rc_smolvla.py` (the policy), `training/modal_train.py` (training), `training/modal_eval.py` (sim test + upload)
 - **Weights:** Emilija's Modal volume `reality-check` (`train/<run>/checkpoints/`). Submitted ones go to the HF org
   [digital-twins-rc](https://huggingface.co/digital-twins-rc) as `digital-twins-rc/smolvla` (public, as the rules require)
-- **Devin prompts** (what Emilija asked hers + starters for yours): [`docs/DEVIN-PROMPTS.md`](docs/DEVIN-PROMPTS.md)
 - **Rules, scoring, API, plan:** [`docs/`](docs/). Start with `docs/00-START-HERE.md` (written so coding agents can use it too)
 - **Key rules:**
   - hidden tasks = 75% of the sim score
