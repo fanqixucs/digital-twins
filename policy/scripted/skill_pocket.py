@@ -237,11 +237,13 @@ def plan_pick(q0, nut: dict):
     return out + _hold(out, 3), R
 
 
-def plan_insert(q0, fixture, kind: str, seat: str | None = None, slow: float = 0.004):
+def plan_insert(q0, fixture, kind: str, seat: str | None = None, slow: float = 0.004, xy=None):
     """Carry the held nut over its pocket, square the fingers to a pocket flat normal, lower it into the lead-in,
     let go, retreat. Returns steps or None."""
     seat = seat or NUTS[kind][2]
     sx, sy, flat, top_z, floor_z = seat_pose(fixture, seat)
+    if xy is not None:                                   # measured from the pocket close-up
+        sx, sy = xy
     thick = NUTS[kind][1]
     ty = tool_yaw(q0)
     yaw = nearest_yaw(flat, ty)
@@ -277,9 +279,9 @@ def plan_insert(q0, fixture, kind: str, seat: str | None = None, slow: float = 0
 
 
 # ------------------------------------------------------------------ a nut standing on a side flat: knock it over first
-def measure_standing(rgb: np.ndarray, joints, xy_guess, robot: np.ndarray | None = None, height: float = 0.046):
-    """Footprint of a nut standing on edge, from the close-up: centre xy and the heading of its axis (the short side of
-    its top-view rectangle). Returns a dict or None."""
+def measure_standing(rgb: np.ndarray, joints, xy_guess, robot: np.ndarray | None = None):
+    """Footprint of a nut standing on edge, from the close-up: centre xy, the heading of its axis (the short side of
+    its top-view rectangle), and which kit nut it is (from that short side = its thickness). Returns a dict or None."""
     T, f = geom.wrist_camera(joints), geom.focal("wrist")
     m = part_mask(rgb, robot)
     n, lab, stats, cent = cv2.connectedComponentsWithStats(m, 8)
@@ -289,15 +291,21 @@ def measure_standing(rgb: np.ndarray, joints, xy_guess, robot: np.ndarray | None
         return None
     k = min(ks, key=lambda k: float(np.hypot(*(cent[k] - uv0[0]))))
     cnts, _ = cv2.findContours((lab == k).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
-    pts = geom.to_plane(T, f, cnts[0][:, 0, :].astype(float), TABLE_Z + height)[:, :2].astype(np.float32)
-    (cx, cy), (w, h), ang = cv2.minAreaRect(pts)
+    kind = "nut_m30"
+    for _ in range(2):          # project the outline onto the nut's top (its across-flats height), re-size, repeat
+        height = NUTS[kind][0]
+        pts = geom.to_plane(T, f, cnts[0][:, 0, :].astype(float), TABLE_Z + height)[:, :2].astype(np.float32)
+        (cx, cy), (w, h), ang = cv2.minAreaRect(pts)
+        kind = min((k2 for k2, v in NUTS.items() if v[2]), key=lambda k2: abs(NUTS[k2][1] - min(w, h)))
     a = math.radians(ang)
     axis = a if w < h else a + math.pi / 2          # direction of the short side = the nut's axis
-    return {"xy": [float(cx), float(cy)], "axis_yaw": _wrap(axis), "dims": sorted([float(w), float(h)])}
+    return {"xy": [float(cx), float(cy)], "axis_yaw": _wrap(axis), "dims": sorted([float(w), float(h)]), "kind": kind}
 
 
-def plan_knock(q0, nut: dict, fixture, height: float = 0.046, thick: float = 0.0256, travel: float = 0.07):
-    """Push a nut standing on edge over (along its axis, away from the fixture) with the closed fingers, near its top."""
+def plan_knock(q0, nut: dict, fixture, travel: float = 0.07):
+    """Push a nut standing on edge over (along its axis, away from the fixture) with the closed fingers near its top
+    (its height = across flats of the size measured from the footprint), so it tips rather than slides."""
+    height, thick, _ = NUTS[nut.get("kind") or "nut_m30"]
     x, y = nut["xy"]
     a = nut["axis_yaw"]
     d = np.array([math.cos(a), math.sin(a)])
@@ -306,21 +314,23 @@ def plan_knock(q0, nut: dict, fixture, height: float = 0.046, thick: float = 0.0
         d, a = -d, a + math.pi
     yaw = min((a, a + math.pi, a - math.pi), key=lambda v: abs(_wrap(v - tool_yaw(q0))))   # finger axis along the push
     R = ik.rot_topdown(yaw)
-    z = TABLE_Z + height - 0.012 + PAD_DROP
+    z = TABLE_Z + height - 0.010 + PAD_DROP           # pads' lower edge 10 mm under its top (lower, an M24 slides)
     start = np.array([x, y]) - d * (0.5 * thick + 0.035)
     end = np.array([x, y]) + d * (travel - 0.5 * thick - 0.035)
     out = []
     q = np.asarray(q0, float)
     a1 = motion.move_to(q, [start[0], start[1], LOOK_Z], R)
     if a1 is None:
-        return None
+        return None, None
     out += _steps(a1, 0.0)
     for target, step in (([start[0], start[1], z], 0.008), ([end[0], end[1], z], 0.004), ([end[0], end[1], LOOK_Z], 0.008)):
         p = motion.cart_path(out[-1][0], target, R, step=step)
         if p is None:
-            return None
+            return None, None
         out += _steps(p, 0.0)
-    return out + _hold(out, 3)
+    out += _hold(out, 3)
+    landing = np.array([x, y]) + d * (0.5 * height + 0.5 * thick)    # it tips over its far bottom edge
+    return out, [float(landing[0]), float(landing[1])]
 
 
 # ------------------------------------------------------------------ the skill as a seat skill: run(policy, goal, obs, joints)
@@ -402,12 +412,18 @@ def _look_and_pick(policy, obs, joints) -> None:
         policy._say(f"pocket: nut on edge {s}; knocking it over")
         if s is None:
             s = {"xy": st.target["xy"], "axis_yaw": st.target["survey"].get("axis_yaw", 0.0) + math.pi / 2}
-        steps = plan_knock(policy._last_q(), s, policy.fixture)
+        steps, landing = plan_knock(policy._last_q(), s, policy.fixture)
         st.knocks += 1
         if steps is None:
             policy._say("pocket: no knock plan"); policy.phase = "done"; return
         _queue(policy, steps)
-        _to_survey(policy)
+        # carry on here (the planner may not re-find a nut that just moved): look where it should have landed
+        look = plan_look(steps[-1][0], landing)
+        if look is None:
+            _to_survey(policy); return
+        _queue(policy, look)
+        st.target.update(xy=landing, standing=st.knocks < MAX_KNOCKS)
+        st.look_q = look[-1][0]
         return
     policy._say(f"pocket: close-up {None if m is None else _fmt(m)}")
     if m is None or m["iou"] < 0.5:                             # fall back on the survey estimate
@@ -431,9 +447,32 @@ def _check_and_insert(policy, obs, joints) -> None:
         policy._say(f"pocket: grasp missed (gripper {grip:.2f}); attempt {st.attempts}/{MAX_ATTEMPTS}")
         _to_survey(policy, "survey" if st.attempts < MAX_ATTEMPTS else "done")
         return
-    seat = NUTS[st.target["kind"]][2] or st.seat
-    steps = plan_insert(policy._last_q(), policy.fixture, st.target["kind"], seat)
-    policy._say(f"pocket: holding the nut (gripper {grip:.2f}); insert into {seat}: {None if steps is None else len(steps)} steps")
+    st.seat = NUTS[st.target["kind"]][2] or st.seat
+    if not POCKET_LOOK:
+        _insert(policy, st, None); return
+    steps = plan_look_pocket(policy._last_q(), policy.fixture, st.seat)
+    policy._say(f"pocket: holding the nut (gripper {grip:.2f}); looking at {st.seat}: {None if steps is None else len(steps)} steps")
+    if steps is None:                                   # no view: insert on the fixture estimate
+        _insert(policy, st, None); return
+    _queue(policy, steps)
+    st.look_q = steps[-1][0]
+    policy.skill = _look_pocket_and_insert
+
+
+def _look_pocket_and_insert(policy, obs, joints) -> None:
+    st = _state(policy)
+    if np.abs(np.asarray(joints) - st.look_q).max() > 0.01:
+        policy._hold(3); return
+    sx, sy, flat, _, _ = seat_pose(policy.fixture, st.seat)
+    m = measure_pocket(_rgb(obs), joints, (sx, sy), flat, st.seat)
+    ok = m is not None and m["score"] < POCKET_MAX_COST and m["shift"] < POCKET_MAX_SHIFT
+    policy._say(f"pocket: {st.seat} close-up {None if m is None else _fmt(m)} -> {'use' if ok else 'ignore'}")
+    _insert(policy, st, m["xy"] if ok else None)
+
+
+def _insert(policy, st, xy) -> None:
+    steps = plan_insert(policy._last_q(), policy.fixture, st.target["kind"], st.seat, xy=xy)
+    policy._say(f"pocket: insert into {st.seat}: {None if steps is None else len(steps)} steps")
     if steps is None:
         policy.phase = "done"; return
     _queue(policy, steps)
@@ -449,3 +488,88 @@ def _finish(policy, obs, joints) -> None:
 
 
 SEAT_SKILLS = {"hex_m24": run, "hex_m30": run, "hex_m36": run}
+
+
+# ------------------------------------------------------------------ pocket close-up (corrects the fixture-pose error)
+POCKET_LOOK = False        # measured: seat xy 3.0 -> 0.8 mm, but finish quality did not improve (the nut's offset in the
+                           # grasp and its drop decide where it settles; the episode ends 6 steps after release)
+POCKET_MAX_SHIFT = 0.008   # a fit further than this from the fixture estimate is not trusted
+POCKET_MAX_COST = 2.5      # mean edge distance (px) of a trusted fit
+
+
+def plan_look_pocket(q0, fixture, seat: str):
+    """Lift the held nut to carry height, then put the pocket at LOOK_PIXEL of the wrist camera."""
+    sx, sy, flat, top_z, _ = seat_pose(fixture, seat)
+    ty = tool_yaw(q0)
+    p = geom.gripperframe(q0)[:3, 3]
+    up = motion.cart_path(q0, [p[0], p[1], CARRY_Z], ik.rot_topdown(ty))
+    if up is None:
+        return None
+    lp, R = look_target((sx, sy), nearest_yaw(flat, ty), top_z)
+    a = motion.move_to(up[-1], lp, R)
+    if a is None:
+        return None
+    out = _steps(up, 0.0) + _steps(a, 0.0)
+    return out + _hold(out, 6)
+
+
+def _pocket_model(seat: str, n: int = 24) -> list[tuple[np.ndarray, float]]:
+    """The pocket's visible hex edges in its own frame (flat normal along +x): the lead-in mouth on the top face and
+    the lead-in's lower edge. Returns [(points (k,2) in the seat frame, z)]."""
+    s = geom.G()["seats_in_fixture_frame"][seat]
+    a, ch, top = 0.5 * s["across_flats"], s["chamfer"], s["top_z"]
+    out = []
+    for apo, z in ((a + ch, top), (a, top - ch)):
+        r = apo / math.cos(math.pi / 6)
+        corners = [np.array([r * math.cos(math.pi / 6 + k * SIXTY), r * math.sin(math.pi / 6 + k * SIXTY)]) for k in range(7)]
+        pts = np.concatenate([np.linspace(corners[k], corners[k + 1], n, endpoint=False) for k in range(6)])
+        out.append((pts, z))
+    return out
+
+
+def measure_pocket(rgb: np.ndarray, joints, xy_guess, flat_yaw: float, seat: str, span: float = 0.008):
+    """Fit the pocket's hex edges (chamfer matching on Canny edges) near the expected pose. Returns
+    {xy, flat_yaw, score (mean edge distance, px), shift (m)} or None."""
+    T, f = geom.wrist_camera(joints), geom.focal("wrist")
+    grey = cv2.GaussianBlur(cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY), (3, 3), 0)
+    edges = cv2.Canny(grey, 30, 90)
+    dist = cv2.distanceTransform((edges == 0).astype(np.uint8), cv2.DIST_L2, 3)
+    H, W = dist.shape
+    model = _pocket_model(seat)
+
+    def cost(x, y, yaw):
+        c, s = math.cos(yaw), math.sin(yaw)
+        tot, n = 0.0, 0
+        for pts, z in model:
+            w = pts @ np.array([[c, s], [-s, c]]) + [x, y]
+            uv, depth = geom.project(T, f, np.c_[w, np.full(len(w), z)])
+            u, v = np.round(uv[:, 0]).astype(int), np.round(uv[:, 1]).astype(int)
+            ok = (u >= 0) & (u < W) & (v >= 0) & (v < H) & (depth > 0)
+            if ok.sum() < 0.8 * len(u):
+                return 1e3
+            tot += float(np.minimum(dist[v[ok], u[ok]], 8.0).sum()); n += int(ok.sum())
+        return tot / max(n, 1)
+
+    gx, gy = xy_guess
+    best = (cost(gx, gy, flat_yaw), gx, gy, flat_yaw)
+    for x in np.arange(gx - span, gx + span + 1e-9, 0.001):
+        for y in np.arange(gy - span, gy + span + 1e-9, 0.001):
+            c = cost(x, y, flat_yaw)
+            if c < best[0]:
+                best = (c, x, y, flat_yaw)
+    for step, ystep in ((0.0005, math.radians(1.0)), (0.00025, math.radians(0.5))):
+        improved = True
+        while improved:
+            improved = False
+            _, bx, by, byaw = best
+            for dx in (-step, 0, step):
+                for dy in (-step, 0, step):
+                    for dyaw in (0.0,):              # yaw stays the fixture fit's (refining it only adds noise)
+                        c = cost(bx + dx, by + dy, byaw + dyaw)
+                        if c < best[0] - 1e-6:
+                            best, improved = (c, bx + dx, by + dy, byaw + dyaw), True
+    c, x, y, yaw = best
+    if abs(wrap60(yaw - flat_yaw)) > math.radians(4):
+        yaw = flat_yaw
+    return {"xy": [float(x), float(y)], "flat_yaw": float(yaw), "score": float(c),
+            "shift": float(math.hypot(x - gx, y - gy))}
