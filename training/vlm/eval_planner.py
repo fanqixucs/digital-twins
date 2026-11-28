@@ -62,7 +62,9 @@ def prepare(a):
 
 def score(a):
     run = Path(a.run)
-    replies = json.loads((run / "replies.json").read_text()) if (run / "replies.json").exists() else {}
+    run.mkdir(parents=True, exist_ok=True)
+    rp = Path(a.replies) if a.replies else run / "replies.json"
+    replies = json.loads(rp.read_text()) if rp.exists() else {}
     rows = []
     for d in scenes(Path(a.scenes), a.only):
         s = C.load_scene(d)
@@ -126,10 +128,14 @@ def report(rows, meta=None) -> str:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=("prepare", "score"))
-    ap.add_argument("--scenes", default=str(C.REPO / "training" / "vlm" / "scenes"))
+    ap.add_argument("--scenes", default=str(C.REPO / "training" / "vlm" / "scenes"),
+                    help="captured scenes (shared copy: '/Users/emilijatashevska/Documents/Reality Check/runs/"
+                         "vlm-scenes-v1'; or recapture with capture_scenes.py)")
     ap.add_argument("--run", required=True)
     ap.add_argument("--only", default="")
     ap.add_argument("--no-side", action="store_true", help="leave out the side-camera views")
+    ap.add_argument("--replies", default="", help="Qwen replies json (default <run>/replies.json; the committed "
+                    "training/vlm/results/v1_replies.json matches the v1 scene set)")
     a = ap.parse_args()
     {"prepare": prepare, "score": score}[a.cmd](a)
 

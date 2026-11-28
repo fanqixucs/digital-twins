@@ -6,7 +6,8 @@ instruction and each part's measured footprint. Qwen answers strict JSON {"goals
 through?}], "leave": [...]}; `parse_reply` validates it against the tags and the legal part / seat combinations and
 returns goals in planner.plan_goals' format ({part: det, seat, kind, size[, on]}).
 
-Runtime: weights from /weights (see WEIGHT_DIRS; override with RC_VLM_WEIGHTS), CUDA only. If torch, transformers,
+Runtime: weights from $RC_WEIGHTS_DIR/qwen3-vl-8b-instruct (default /weights; override the folder with
+RC_VLM_WEIGHTS), CUDA only. If torch, transformers,
 the weights or a GPU are missing the module reports `available() == False` and the policy behaves exactly as without
 it. RC_VLM=0 disables it, RC_VLM=1 forces an attempt (still needs weights + GPU).
 
@@ -26,8 +27,9 @@ from pathlib import Path
 
 import numpy as np
 
-WEIGHT_DIRS = ("/weights/qwen3-vl-8b-instruct", "/weights/Qwen3-VL-8B-Instruct", "/weights/qwen3_vl_8b",
-               "/weights/vlm")
+SUBDIR = "qwen3-vl-8b-instruct"      # the model's folder inside the weights snapshot (training/vlm/stage_weights.py)
+WEIGHT_DIRS = tuple(f"{root}/{SUBDIR}" for root in dict.fromkeys((os.environ.get("RC_WEIGHTS_DIR") or "/weights",
+                                                                   "/weights")))
 SEAT_TAGS = {"T": "tray", "B16": "bore_m16", "B24": "bore_m24", "B30": "bore_m30",
              "H24": "hex_m24", "H30": "hex_m30", "H36": "hex_m36"}
 TAG_OF_SEAT = {v: k for k, v in SEAT_TAGS.items()}
