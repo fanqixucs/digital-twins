@@ -35,7 +35,7 @@ GROUPS = {
     "x06": "odd wording",
     "x10": "2 seats", "x11": "2 seats", "x12": "2 seats",
 }
-MODES = ("rule", "vlm", "empty", "fallback")
+MODES = ("rule", "vlm", "empty", "fallback", "superset")
 
 
 def scenes(root: Path, only: str = ""):
@@ -68,7 +68,7 @@ def score(a):
         s = C.load_scene(d)
         dets = C.clean_dets(s)
         ev = C.evidence(s)
-        rule = C.rule_plan(s, [dict(x) for x in dets], ev)
+        rule = C.rule_plan(s, dets, ev)
         req = C.request(s, dets, side_views=not a.no_side)
         rep = replies.get(s["name"])
         vlm = V.parse_reply(rep["text"], req) if rep else None
@@ -94,8 +94,8 @@ def report(rows, meta=None) -> str:
     by = defaultdict(list)
     for r in rows:
         by[r["group"]].append(r)
-    lines = ["| task type | n | rule | Qwen | Qwen if rule empty | Qwen if rule empty/contradicts goal img |",
-             "|---|---|---|---|---|---|"]
+    lines = ["| task type | n | rule | Qwen | Qwen if rule empty | fallback: rule empty/contradicts goal img | "
+             "superset: fallback or Qwen adds goals |", "|---|---|---|---|---|---|---|"]
     order = sorted(by, key=lambda g: (g in ("washer over bore", "bolt through washer", "washer on standing bolt",
                                             "swapped size", "negation", "odd wording", "2 seats"), g))
     for g in order + ["ALL", "hidden suite (h*)", "extra packs (x*)"]:

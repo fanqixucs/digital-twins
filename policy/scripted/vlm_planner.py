@@ -278,15 +278,20 @@ def contradicts(rule_goals: list[dict], evidence) -> bool:
 
 def choose(rule_goals: list[dict], vlm_goals: list[dict] | None, evidence=None, mode: str = "fallback") -> tuple:
     """(goals, source). Modes: rule | vlm | fallback (VLM when the rule plan is empty or contradicts the goal
-    picture) | empty (VLM only when the rule plan is empty)."""
+    picture) | empty (VLM only when the rule plan is empty) | superset (fallback, or Qwen plans every rule goal and
+    more)."""
     if mode == "rule" or vlm_goals is None:
         return rule_goals, "rule"
     if mode == "vlm":
         return (vlm_goals, "vlm") if vlm_goals else (rule_goals, "rule")
     if not rule_goals:
         return (vlm_goals, "vlm") if vlm_goals else (rule_goals, "rule")
-    if mode == "fallback" and vlm_goals and contradicts(rule_goals, evidence):
+    if mode in ("fallback", "superset") and vlm_goals and contradicts(rule_goals, evidence):
         return vlm_goals, "vlm"
+    if mode == "superset" and vlm_goals and len(vlm_goals) > len(rule_goals) \
+            and all(min((math.dist(g["part"]["xy"], v["part"]["xy"]) for v in vlm_goals), default=1) < 0.03
+                    for g in rule_goals):
+        return vlm_goals, "vlm"      # Qwen found every rule goal and more (e.g. "both washers", "each nut")
     return rule_goals, "rule"
 
 

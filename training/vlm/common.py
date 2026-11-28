@@ -28,6 +28,13 @@ def load_scene(d: Path) -> dict:
     s["cur"] = {c: rgb(d / f"cur_{c}.jpg") for c in ("wrist", "left", "right")}
     s["goal_img"] = {c: rgb(d / f"goal_{c}.jpg") for c in ("wrist", "left", "right")}
     s["survey"] = rgb(d / "survey_wrist.jpg")
+    # re-match detections to true parts: a part's pose origin is not its footprint centre (a bolt's is at its
+    # head, up to 5 cm from the centroid of an M30x100), so allow 8 cm, nearest part wins
+    import math
+    for det in s["survey_dets"]:
+        best = min(s["parts"], key=lambda n: math.dist(s["parts"][n]["xy"], det["xy"]))
+        dist = math.dist(s["parts"][best]["xy"], det["xy"])
+        det["truth"] = best if dist < 0.08 else None
     return s
 
 
