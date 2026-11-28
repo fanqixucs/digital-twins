@@ -7,9 +7,9 @@ preprocessor_config.json, video_preprocessor_config.json, plus README.md / LICEN
 (source repo + commit). About 17.5 GB. No config field names a hub id, so it loads offline as is.
 
     # into a local folder that becomes (part of) the HF weights repo root -> <out>/qwen3-vl-8b-instruct/
-    uv run --with huggingface_hub python training/vlm/stage_weights.py --out /path/to/hf-upload-folder
+    uv run --with huggingface_hub python training/vlm/scripts/stage_weights.py --out /path/to/hf-upload-folder
     # into the Modal Volume used by modal_qwen.py / modal_smoke.py (mounted there at /weights)
-    uvx modal run training/vlm/modal_qwen.py::download
+    uvx modal run training/vlm/scripts/modal_qwen.py::download
 
 It never uploads anything; `hf upload <repo> <out>` is a separate, human step.
 """

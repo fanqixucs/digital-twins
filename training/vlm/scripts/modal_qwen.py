@@ -3,9 +3,9 @@
     # 1. requests (prompt + images per scene), made locally by eval_planner.py prepare
     # 2. replies (detached, survives the laptop going offline; results kept in the Volume):
     uvx modal volume put rc-vlm-weights training/vlm/runs/<run>/requests runs/<run>/requests
-    uvx modal run --detach training/vlm/modal_qwen.py::remote --run-name <run>
+    uvx modal run --detach training/vlm/scripts/modal_qwen.py::remote --run-name <run>
     uvx modal volume get rc-vlm-weights runs/<run>/replies.json training/vlm/runs/<run>/replies.json
-    # (or attached: uvx modal run training/vlm/modal_qwen.py::main --run training/vlm/runs/<run>)
+    # (or attached: uvx modal run training/vlm/scripts/modal_qwen.py::main --run training/vlm/runs/<run>)
     # 3. scoring: eval_planner.py score --run ...
 
 Reads <run>/requests/<scene>/{prompt.txt, 0.jpg, 1.jpg, ...}; writes <run>/replies.json
@@ -21,7 +21,7 @@ from pathlib import Path
 import modal
 
 HERE = Path(__file__).resolve()
-REPO = HERE.parents[2] if len(HERE.parents) > 2 else HERE.parent   # in the container: /root
+REPO = HERE.parents[3] if len(HERE.parents) > 3 else HERE.parent   # in the container: /root
 MODEL = "Qwen/Qwen3-VL-8B-Instruct"
 WEIGHTS = "/weights/qwen3-vl-8b-instruct"     # same layout as the judging image's /weights snapshot
 GPU = "L40S"
@@ -113,7 +113,7 @@ class Qwen:
 
 @app.local_entrypoint()
 def remote(run_name: str):
-    """Detached-safe: `modal run --detach training/vlm/modal_qwen.py::remote --run-name v1` after
+    """Detached-safe: `modal run --detach training/vlm/scripts/modal_qwen.py::remote --run-name v1` after
     `modal volume put rc-vlm-weights training/vlm/runs/v1/requests runs/v1/requests`."""
     print(Qwen().run_all.remote(run_name))
 

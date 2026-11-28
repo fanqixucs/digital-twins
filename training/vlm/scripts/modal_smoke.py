@@ -4,9 +4,9 @@
 Weights come from the Modal Volume rc-vlm-weights mounted at /weights (RC_WEIGHTS_DIR=/weights), i.e. the same
 <root>/qwen3-vl-8b-instruct/ layout as the HF weights snapshot (stage_weights.py).
 
-    uvx modal run --detach training/vlm/modal_smoke.py                 # default jobs, RC_VLM_MODE=fallback
-    uvx modal run --detach training/vlm/modal_smoke.py --mode empty --jobs 'x04_small_nut_big_pocket:5'
-    uvx modal run --detach training/vlm/modal_smoke.py --mode off --tag base   # same episodes, hook disabled
+    uvx modal run --detach training/vlm/scripts/modal_smoke.py                 # default jobs, RC_VLM_MODE=fallback
+    uvx modal run --detach training/vlm/scripts/modal_smoke.py --mode empty --jobs 'x04_small_nut_big_pocket:5'
+    uvx modal run --detach training/vlm/scripts/modal_smoke.py --mode off --tag base   # same episodes, hook disabled
 Results: printed, and written per episode to the Volume at smoke/<tag>/ (`uvx modal volume get rc-vlm-weights smoke/<tag>`).
 """
 from __future__ import annotations
@@ -19,7 +19,7 @@ from pathlib import Path
 import modal
 
 HERE = Path(__file__).resolve()
-REPO = HERE.parents[2] if len(HERE.parents) > 2 else HERE.parent
+REPO = HERE.parents[3] if len(HERE.parents) > 3 else HERE.parent
 ENGINE = Path("/Users/emilijatashevska/Documents/Reality Check/contestant-pack/engine")
 IGNORE = ["**/.git", "**/.git/**", "**/.venv/**", "**/__pycache__/**", "training/vlm/scenes/**", "training/vlm/runs/**",
           "training/data/**", "eval/runs/**", "**/*.mp4", "**/*.parquet"]

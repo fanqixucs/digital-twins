@@ -75,7 +75,7 @@ Rule-planner gaps found by the extra packs, with rule / Qwen+refine out of 6 see
 - Weights: `$RC_WEIGHTS_DIR/qwen3-vl-8b-instruct/` (default `/weights/qwen3-vl-8b-instruct/`). That is the
   unmodified HF snapshot of `Qwen/Qwen3-VL-8B-Instruct` at revision 0c351dd01ed87e9c1b53cbc748cba10e6187ff3b
   (Apache-2.0, about 17.5 GB): 4 safetensors shards plus config, tokenizer, processor and chat-template files.
-  `training/vlm/stage_weights.py --out <hf-upload-root>` stages it. `RC_VLM_WEIGHTS` overrides the folder.
+  `training/vlm/scripts/stage_weights.py --out <hf-upload-root>` stages it. `RC_VLM_WEIGHTS` overrides the folder.
 - Disabled cleanly when there is no `config.json` there, no torch/transformers, or no CUDA (as on a Mac), or when
   `RC_VLM=0` is set. The policy then behaves exactly as without the hook.
 - GPU smoke test of the whole policy: see "Smoke test" below.
@@ -106,7 +106,7 @@ in the Volume:
 
     /tmp/rcv/bin/python training/vlm/eval_planner.py prepare --scenes <scenes> --run training/vlm/runs/<run>
     uvx modal volume put rc-vlm-weights training/vlm/runs/<run>/requests runs/<run>/requests
-    uvx modal run --detach training/vlm/modal_qwen.py::remote --run-name <run>
+    uvx modal run --detach training/vlm/scripts/modal_qwen.py::remote --run-name <run>
     uvx modal volume get rc-vlm-weights runs/<run>/replies.json training/vlm/runs/<run>/replies.json
 
 ## Files
