@@ -25,6 +25,7 @@ SEATED = 0.25               # changed fraction at a seat vs the first survey vie
 SEAT_R = {"tray": 0.06}     # seat check radius (m); holes / pockets 0.018
 FIRST_TRIES = 2             # skill / grasp tries before the first review; 1 per retry round after it
 NUDGE = 0.035               # sideways push of the goal part between retry rounds (m)
+NUDGE_CLEAR = 0.06          # no other detected part this close to the nudge path
 NUDGE_GAP = 0.02            # the pushing fingers stay this far from the fixture (gripper-fixture contact spikes speed)
 SEAT_DET = 0.02             # a hole / pocket counts as filled only with a detected part this close to its centre
 
@@ -202,7 +203,13 @@ def _cap_tries(p, n) -> None:
     p.attempts = max(0, MAX_ATTEMPTS - n)
 
 
-def nudge(p, det) -> bool:
+def _seg_dist(q, a, b) -> float:
+    q, a, b = (np.asarray(v, float) for v in (q, a, b))
+    t = np.clip((q - a) @ (b - a) / max((b - a) @ (b - a), 1e-9), 0.0, 1.0)
+    return float(np.linalg.norm(q - a - t * (b - a)))
+
+
+def nudge(p, det, dets=()) -> bool:
     """A different start for the next try: push the goal part ~3.5 cm sideways (across its axis, away from the
     fixture) with the closed fingers at half its height. Only when the fingers stay clear of the fixture."""
     from . import skill_hole
@@ -218,6 +225,9 @@ def nudge(p, det) -> bool:
     half = 0.5 * det.get("width", 0.02) + 0.03
     start, end = np.array([x, y]) - d * half, np.array([x, y]) + d * (NUDGE - half + 0.03)
     if min(skill_hole.fixture_gap(p.fixture, start), skill_hole.fixture_gap(p.fixture, end)) < NUDGE_GAP:
+        return False
+    if any(_seg_dist(o["xy"], start, end) < NUDGE_CLEAR for o in dets if math.dist(o["xy"], det["xy"]) > 0.02):
+        p._say("fallback: another part is near the nudge path; not nudging")   # never push a decoy
         return False
     yaw = min((a, a + math.pi, a - math.pi), key=lambda v: abs((v - _tool_yaw(p._last_q()) + math.pi) % (2 * math.pi) - math.pi))
     R = ik.rot_topdown(yaw)
@@ -306,7 +316,7 @@ def _review(p, obs, joints) -> None:
         fb.update(abandoned=set(), goal_tries={}, goal=None, tries=0, jobs=parse(obs.get("instruction") or ""))
         p._say(f"retry round {fb['rounds']}: re-survey and re-plan")
         if left:
-            nudge(p, left[0]["part"])
+            nudge(p, left[0]["part"], dets)
         p.phase = "survey"; return
     fb["partial"] = True                             # out of time: carry what is left for partial credit
     goal = getattr(p, "fb_goal", None)
