@@ -82,6 +82,16 @@ So the hidden tasks are **75%** of the score.
 **What this means for priorities:** finishing reliably is worth about 70 points; being 8× faster only adds about 30.
 So aim for **reliability first, then generalisation, then speed.** The leaderboard keeps each team's **best** run.
 
+## The real-arm final runs ONLY the public tasks (RULES.md, "Real-arm final")
+- Top 3 teams by sim score go to the real UR12e, with their best submission unchanged.
+- It runs **once per public task** (`bolt_to_tray`, `bolt_and_nut_to_fixture`), with the fixture fixed at its nominal pose
+  (no variation). The ranking is the mean real-arm score; the sim score only breaks ties.
+- So the public tasks count twice: they're 25% of the sim score, and **100% of the final**.
+- The organisers' real dataset covers exactly these public tasks on the real cell, so **keep it in the training mix**
+  even when sim demos arrive. It's the data that matters most for the final.
+- Partial credit if a task isn't finished: each placement made is worth 15/n, and each one not made adds up to 4.29/n for
+  moving the part toward its seat (beyond the first 1 cm). So even reaching and carrying earns a few points.
+
 ## What a team sees after a judged run
 - Each public task's score, and per-attempt rows (success, steps, precision, the **measurement that limited
   precision**, clamping notices)

@@ -4,6 +4,8 @@ Our team's entry for **Reality Check** (AI Engine robotics hackathon, London, 28
 UR12e + Robotiq 2F-140 arm in the organisers' MuJoCo sim from 3 cameras + an instruction, then the real arm if we make
 the top 3. **Submissions close Sun 29 Nov 12:30.**
 
+**Where we are, the plan and who's doing what: [`STATUS.md`](STATUS.md).**
+
 Start with [`docs/`](docs/): the rules and scoring, the policy API, the model/data plan and the lessons so far.
 The official contestant pack (rules, sim engine, practice tool) is https://github.com/lucasucal/reality-check-contestants.
 The organisers' zip of it may be newer.
@@ -17,17 +19,12 @@ The organisers' zip of it may be newer.
 | `rc_sdk/` | The organisers' SDK. It serves `/healthz`, `/readyz`, `/act` around the class (judging uses the image's own copy) |
 | `scripts/selftest.py` | The organisers' contract check: `python3 scripts/selftest.py --weights DIR` must print `ALL PASS` |
 | `training/modal_train.py` | Fine-tunes `lerobot/smolvla_base` on `w3joe/reality-check-dataset` (90 real-arm episodes) on Modal, with LeRobot 0.7.0 = the judging image's version |
+| `training/modal_eval.py` | `evaluate`: their sim + our policy (offline) + their runner on one Modal GPU, with scores and videos. `upload`: the selftest, then a public Hugging Face upload |
+| `STATUS.md` | Where we are, the plan, who's doing what |
 | `docs/` | The team briefing (also written to be handed to coding agents such as Devin) |
 
-## Status (Sat 28 Nov, ~13:00)
-- The official sim engine and practice runner work locally (macOS native, `MUJOCO_GL=cgl`).
-- The dataset loads on Modal, and a 20-step smoke training run saves checkpoints.
-  The checkpoint-label fix is applied automatically, because fine-tuning from `smolvla_base` saves the base model's
-  6-number state / 256×256 labels.
-- **Not done yet:**
-  - the full training run (6k steps, A10, ~1.5 h)
-  - testing `rc_smolvla.py` on a real checkpoint
-  - the Hugging Face model repo (it needs `policy/` + `smolvlm2/` subfolders; see the docstring)
+## Status
+See [`STATUS.md`](STATUS.md): results so far, what's training, the plan, and what Devin is doing.
 
 ## Train
 ```sh
