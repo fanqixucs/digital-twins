@@ -525,6 +525,8 @@ def _pick(cands: list[dict], want: Want, kind: str, fixture_pose, ev: GoalEviden
     if want.size is not None and kind in ("bolt", "nut"):
         exact = [d for d in cands if size_of(d, kind) == want.size]
         cands = exact or sorted(cands, key=lambda d: abs(size_of(d, kind) - want.size))[:1]
+    elif want.size is not None and kind == "washer":      # "the M20 washer" (37 mm) vs the M33 (60 mm)
+        cands = sorted(cands, key=lambda d: abs(footprint(d) - (0.060 if want.size >= 30 else 0.037)))[:1]
     sel = want.select
     if sel in ("small", "large", "middle"):
         ranked = sorted(cands, key=lambda d: _metric(d, kind))
@@ -645,11 +647,13 @@ def plan_goals(instruction: str, dets: list[dict], fixture_pose=None, goal_image
             if slots[i] or (fallback and ev is None):
                 continue
             slots[i] = _plan_want(w, dets, fixture_pose, ev, used, taken, fallback, named,
+                                  negated_kinds(instruction),
                                   prefer_compact_nut=nut_first and i == 0)
     if ev is not None:
         _fill_seats(wants, slots, dets, ev, used, taken, instruction)
     for sl in slots:
         goals += sl
+    _swap_by_size(goals)
     # a washer onto a standing bolt: seat None, on = the bolt's detection (skill_washer's goal)
     for g in goals:
         if g["seat"] == "on_bolt":
@@ -681,6 +685,37 @@ def plan_goals(instruction: str, dets: list[dict], fixture_pose=None, goal_image
 
 
 SEAT_FILL = 0.3
+# expected survey footprints (length, width): a lying bolt; a nut lying flat / standing on a flat
+_BOLT_FOOT = {16: (0.060, 0.020), 24: (0.092, 0.042), 30: (0.115, 0.050)}
+_NUT_THICK = {24: 0.0215, 30: 0.0256, 36: 0.031}
+
+
+def _fit_cost(d: dict, kind: str, seat: str) -> float:
+    L, W = d["length"], d["width"]
+    size = int(seat.split("_m")[-1]) if "_m" in str(seat) else None
+    if kind == "bolt" and size in _BOLT_FOOT:
+        l0, w0 = _BOLT_FOOT[size]
+        return abs(L - l0) + abs(W - w0)
+    if kind == "nut" and size in NUT_D:
+        D = NUT_D[size]
+        return min(abs(L - D) + abs(W - D), abs(L - 0.95 * D) + abs(W - _NUT_THICK[size]))
+    return float("nan")
+
+
+def _swap_by_size(goals: list[dict]) -> None:
+    """A bolt goal and a nut goal whose parts both read unsure of their kind (judged-like seed: the M16 bolt 56 x 29
+    mm reads as a nut on its flat, the nut seen 31 x 27 mm as nothing): swap the parts when they fit the other
+    goal's seat clearly better by size."""
+    for a in goals:
+        for b in goals:
+            if a is b or a["kind"] != "bolt" or b["kind"] != "nut" or a.get("on") or b.get("on"):
+                continue
+            if kind_scores(a["part"])["bolt"] >= 1.0 or kind_scores(b["part"])["nut"] >= 1.0:
+                continue
+            now = _fit_cost(a["part"], "bolt", a["seat"]) + _fit_cost(b["part"], "nut", b["seat"])
+            swp = _fit_cost(b["part"], "bolt", a["seat"]) + _fit_cost(a["part"], "nut", b["seat"])
+            if swp == swp and now == now and swp < 0.8 * now:
+                a["part"], b["part"] = b["part"], a["part"]
 
 
 def _fill_seats(wants, slots, dets, ev, used: set, taken: set, instruction: str) -> None:
@@ -701,7 +736,7 @@ def _fill_seats(wants, slots, dets, ev, used: set, taken: set, instruction: str)
         for _ in range(len(open_)):
             cands = []
             for d in dets:
-                if id(d) in used or footprint(d) < 0.02:
+                if id(d) in used or footprint(d) < 0.012:      # a partly seen bolt can be 17 mm
                     continue
                 ch = ev.part_change(d)
                 ks = kind_scores(d)
@@ -868,11 +903,19 @@ def _size_selection_confirmed(d: dict, w: Want, candidates: list[dict], ev: Goal
 
 
 def _plan_want(w: Want, dets, fixture_pose, ev, used: set, taken: set, fallback: bool, named: set,
-               prefer_compact_nut: bool = False) -> list[dict]:
+               negated: set = frozenset(), prefer_compact_nut: bool = False) -> list[dict]:
     goals: list[dict] = []
     if True:
         n = {"all": 99}.get(w.count, w.count) if isinstance(w.count, str) else int(w.count)
         cands = _candidates(dets, w.kind, used)
+        if w.kind == "any" and negated:        # "everything except the bolt": never a part that reads as the bolt
+            looks = [d for d in dets if _kind_of(d) in negated or any(kind_scores(d)[k] >= 1.0 for k in negated)]
+            # ... unless the goal picture shows that one stays and this one moves (a nut on edge can read as a bolt)
+            stays = ev is not None and any(ev.part_change(d) < STAYS for d in looks)
+            cands = [d for d in cands if d not in looks or (stays and ev.part_change(d) > MOVED)]
+        if (w.select in ("small", "large", "middle") or w.size is not None) and w.kind in ("bolt", "nut", "washer"):
+            # a comparative or a size picks among every part of the kind, sure or not (the small washer reads weak)
+            cands = [d for d in dets if id(d) not in used and kind_scores(d)[w.kind] >= 0.4] or cands
         if w.kind != "any":
             rivals = named - {w.kind, "any"}
             mine = [d for d in cands if all(kind_scores(d)[k] <= kind_scores(d)[w.kind] for k in rivals)]
