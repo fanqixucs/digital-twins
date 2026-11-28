@@ -1,10 +1,14 @@
-# Status (Sat 28 Nov, 22:20)
+# Status (Sat 28 Nov, 22:05)
 
 ## Where we are
-- **Best leaderboard score: 26.82** (run #142, Sat 20:31): `bolt_to_tray` 101.24 (4/4), `bolt_and_nut_to_fixture` 25.08, hidden 0 / 3.69 / 0 / 55.16.
-- Run #14x (submitted 21:45, `90ad82b`: hole v3 + pocket v2 + planner v2) is scoring. Next candidate adds washer skills, speed-up, retries.
-- **Main track: the camera-based scripted policy** (`policy/scripted/`): cameras → planner → per-seat skills (tray, holes, hex pockets, washers). `manifest.json` → `policy.scripted.policy:ScriptedTray`.
-- **The gap:** hidden tasks are 75% of the score; hidden 1 and 3 have scored 0 in every run.
+- **Best leaderboard score: 26.82** (run #142). Run #158 (`90ad82b`, hole v3 + pocket v2 + planner v2): **26.79**. Hidden scores were identical in both (0 / 3.69 / 0 / ~55), so those hidden tasks are not the hole/pocket cases we improved.
+- **On `main` now (22:05):**
+  - Devin's washer skills (S3), speed-up (S4) and "never give up" retries (S2)
+  - swapped-size nuts, plus pocket retry variants
+  - a planner crash guard (an "all parts but X" instruction used to crash the episode) and "all/every … but X" negation
+  - Suite (eval profile, stops enforced): 3939 → 4103 on the common tasks; new washer tasks h16-h18 0 → 4/12; 0 stops.
+- **Main track:** camera-based scripted policy (`policy/scripted/`): cameras → planner → per-seat skills (tray, holes, hex pockets, washers). `manifest.json` → `policy.scripted.policy:ScriptedTray`.
+- **The gap:** hidden 1 and 3 score 0 in every run. Next: rule-planner wording fixes (from the Qwen agent's 162-scene test), Qwen3-VL-8B as a backup planner (124/162 vs 112/162), "copy the goal picture" skill.
 
 ## Plan: tonight → Sun morning (submissions close Sun 12:30)
 **Tonight**
