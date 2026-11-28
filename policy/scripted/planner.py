@@ -1021,7 +1021,7 @@ def _by_evidence(cands: list[dict], dets: list[dict], used: set, ev: GoalEvidenc
     unknown = [d for d in cands if not ch[id(d)] == ch[id(d)] or STAYS <= ch[id(d)] <= MOVED]   # nan: not in view
     if unknown:
         return unknown
-    return [d for d in dets if id(d) not in used and ch[id(d)] > MOVED and footprint(d) > 0.025]
+    return [d for d in dets if id(d) not in used and ch[id(d)] > MOVED and footprint(d) > 0.015]
 
 
 def _from_evidence(dets: list[dict], ev: GoalEvidence | None, taken0=(), n_done: int = 0) -> list[dict]:
