@@ -491,6 +491,43 @@ class ScriptedTray(Policy):
         return {"kind": "bolt", "part": possible[0], "size": 16, "seat": "bore_m16", "seat_from": "evidence",
                 "reacquire": True, "stationary": stationary}
 
+    def _find_unplanned_evidence_part(self, text, obs, joints, dets):
+        """Recover a single clipped / on-edge / shadowed bolt or nut when goal evidence confirms one seat."""
+        ev = self.evidence
+        if ev is None or self.fixture is None:
+            return None
+        remaining = planner._remaining(planner.parse_instruction(text), self.done_goals)
+        if len(remaining) != 1:
+            return None
+        w = remaining[0]
+        if w.kind not in ("bolt", "nut") or w.seat == "tray" or w.select in planner.SIZE_SELECTORS:
+            return None
+        done_seats = {g["seat"] for g in self.done_goals}
+        group = planner.BORES if w.kind == "bolt" else planner.POCKETS
+        filled = [s for s in ev.filled(group) if s not in done_seats]
+        if len(filled) != 1:
+            return None
+        seat = filled[0]
+        if w.size is not None and seat != planner.seat_for(w.kind, w.size):
+            return None
+
+        def candidates(parts):
+            return [d for d in parts
+                    if max(d["length"], d["width"]) >= 0.014
+                    and not planner._on_fixture(d["xy"], self.fixture)
+                    and ev.part_change(d) > planner.MOVED]
+
+        possible = candidates(dets)
+        if not possible:
+            local = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints,
+                                            local=True, near_fixture=True, local_contrast=20)
+            possible = candidates(local)
+        if len(possible) != 1:
+            return None
+        size = int(seat.split("_m")[1])
+        return {"kind": w.kind, "part": possible[0], "size": size, "seat": seat,
+                "seat_from": "evidence", "reacquire": True}
+
     def _pick_target(self, text, dets, joints) -> None:
         self._say(f"survey: {len(dets)} parts; target {None if self.target is None else {k: (round(v, 3) if isinstance(v, float) else v) for k, v in self.target.items() if k in ('xy', 'length', 'width', 'hole')}}")
         if self.target is None or not self._plan_pick(joints):
@@ -568,7 +605,13 @@ class ScriptedTray(Policy):
             if not goals and (missing := self._find_unplanned_small_bolt(text, obs, joints, dets)) is not None:
                 self._say(f"reacquired small bolt at {self._fmt(missing['part'])} for bore_m16")
                 goals = [missing]
-            if not goals and washer_stack and self.placed < 2:
+            if not goals and (missing := self._find_unplanned_evidence_part(text, obs, joints, dets)) is not None:
+                self._say(f"reacquired {missing['kind']} at {self._fmt(missing['part'])} for {missing['seat']}")
+                goals = [missing]
+            need_more = washer_stack and self.placed < 2
+            fixture_missing = (self.placed == 0 and not (self.n_goals and self.placed >= self.n_goals)
+                               and "tray" not in text.replace("nearer the tray", ""))
+            if not goals and (need_more or fixture_missing):
                 if self._try_stack_view(dets):
                     return
             if self.placed >= MAX_GOALS:
@@ -613,7 +656,7 @@ class ScriptedTray(Policy):
             if not perception.view_settled(joints, self.look_q, self.placed > 0):
                 self._hold(3); return
             rgb = _rgb(obs["images"]["wrist"])
-            dets = perception.detect_parts(rgb, joints, local=True, local_contrast=20)
+            dets = perception.detect_parts(rgb, joints, local=True, near_fixture=True, local_contrast=20)
             self.measured = self.cands + [d for d in dets if all(math.dist(d["xy"], p["xy"]) > 0.028 for p in self.cands)]
             self._push(motion.joint_path(self._last_q(), perception.SURVEY_Q), 1.0); self._hold(6, 1.0)
             self.phase = "survey"
