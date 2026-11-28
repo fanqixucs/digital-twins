@@ -1,8 +1,9 @@
-# Status (Sat 28 Nov, 23:00)
+# Status (Sat 28 Nov, 23:15)
 
 ## Where we are
 - **Best leaderboard score: 26.82** (run #142). Run #158 (`90ad82b`): 26.79. Hidden scores were identical in both (0 / 3.69 / 0 / ~55).
-- **On `main` now (23:00):** everything below plus **Qwen3-VL-8B as a backup planner**. Qwen is used when our planner finds no goal or contradicts the goal images; that gets 124/162 exact plans vs 112/162 on our labelled scenes, and is strong on bolt-through-washer and washer-on-bolt. Weights: `digital-twins-rc/scripted` @ `bf74843` (`qwen3-vl-8b-instruct/`, Apache-2.0). GPU smoke test: load ~18 s, worst /act ~11 s per episode (budget 90 s).
+- **On `main` now (23:15): full-table detection + goal copy** (blind-spot test pack: 22.6 → 84.5 points; parts near the robot 0/4 → 4/4, nut on the +y side 0/4 → 4/4), planner v3 (unusual wording: 33/72 → 70/72 on labelled scenes; the forgotten-nut case from run #158 fixed), Qwen vetoes.
+- **Earlier (23:00):** everything below plus **Qwen3-VL-8B as a backup planner**. Qwen is used when our planner finds no goal or contradicts the goal images; that gets 124/162 exact plans vs 112/162 on our labelled scenes, and is strong on bolt-through-washer and washer-on-bolt. Weights: `digital-twins-rc/scripted` @ `bf74843` (`qwen3-vl-8b-instruct/`, Apache-2.0). GPU smoke test: load ~18 s, worst /act ~11 s per episode (budget 90 s).
   - Also new: swapped-size bolts (M24 → bore_m30, 0/8 → 6/8 locally), hole/pocket retry variants, a retry bookkeeping fix.
   - Earlier tonight: washer skills, speed-up, "never give up" retries, swapped-size nuts, planner crash guard.
 - **Submitting needs the new model revision** `bf7484353490a134b9880838c606f4a98070e3ea` (the old `6ca52ec` has no Qwen weights; with it the policy runs without Qwen).
