@@ -26,3 +26,15 @@ def test_refined_bore_rejects_raw_grip_outside_head_band():
     with patch.object(run, "_release_and_survey") as release:
         run._check(None, None, 0.44)
     release.assert_called_once_with("grip does not confirm the close-up size")
+
+
+def test_laydown_reacquisition_ignores_stationary_parts_and_requires_unique_fragment():
+    policy = Mock(fixture=(0.55, 0, 0))
+    moved = {"xy": (0.58, -0.30), "length": 0.030, "width": 0.016, "hole": 0.0}
+    decoy = {"xy": (0.65, -0.32), "length": 0.065, "width": 0.026, "hole": 0.0}
+    run = HoleRun(policy, {"part": moved, "seat": "bore_m16", "reacquire": True, "stationary": [decoy["xy"]]})
+    run.lay_xy = moved["xy"]
+
+    assert run._lay_candidates([decoy, moved], 0.12) == [moved]
+    assert run._lay_candidates([decoy], 0.12) == []
+    assert run._lay_candidates([moved, {**moved, "xy": (0.56, -0.29)}], 0.12) == []

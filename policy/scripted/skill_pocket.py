@@ -458,15 +458,23 @@ def run(policy, goal: dict, obs, joints) -> None:
 
 
 def _look_and_pick(policy, obs, joints) -> None:
+    from .perception import _robot_mask, view_settled
+
     st = _state(policy)
-    if np.abs(np.asarray(joints) - st.look_q).max() > 0.01:
+    if not view_settled(joints, st.look_q, getattr(policy, "placed", 0) > 0):
         policy._hold(3); return
     rgb = _rgb(obs)
-    from .perception import _robot_mask
-    m = measure_nut(rgb, joints, st.target["xy"], _robot_mask())
+    mask = _robot_mask()
+    m = measure_nut(rgb, joints, st.target["xy"], mask)
     lying = m is not None and m["iou"] >= 0.85                 # a clean hex in the close-up: it lies flat
-    if st.target["standing"] and not lying:                     # on edge: knock it flat, then back to the survey
-        s = measure_standing(rgb, joints, st.target["xy"], _robot_mask())
+    s = measure_standing(rgb, joints, st.target["xy"], mask) if not lying and st.knocks < MAX_KNOCKS else None
+    edge = False
+    if s is not None and m is not None and NUTS[s["kind"]][2] == st.goal_seat:
+        short, long = s["dims"]
+        af, thick, _ = NUTS[s["kind"]]
+        edge = (abs(short - thick) < 0.005 and af - 0.006 < long < af / math.cos(math.pi / 6) + 0.006
+                and math.dist(s["xy"], st.target["xy"]) < 0.03)
+    if not lying and (st.target["standing"] or edge):           # confirm a side-flat nut from the close-up
         policy._say(f"pocket: nut on edge {s}; knocking it over")
         if s is None:
             s = {"xy": st.target["xy"], "axis_yaw": st.target["survey"].get("axis_yaw", 0.0) + math.pi / 2}
@@ -533,8 +541,10 @@ def _check_and_insert(policy, obs, joints) -> None:
 
 
 def _look_pocket_and_insert(policy, obs, joints) -> None:
+    from .perception import view_settled
+
     st = _state(policy)
-    if np.abs(np.asarray(joints) - st.look_q).max() > 0.01:
+    if not view_settled(joints, st.look_q, getattr(policy, "placed", 0) > 0):
         policy._hold(3); return
     sx, sy, flat, _, _ = seat_pose(policy.fixture, st.seat)
     m = measure_pocket(_rgb(obs), joints, (sx, sy), flat, st.seat)

@@ -439,6 +439,36 @@ class ScriptedTray(Policy):
             self._say(f"{goal['seat']} skill declined")
         self._say(f"no skill for {goal['seat']}"); fallback.engage(self, obs, joints, goal)
 
+    def _find_unplanned_small_bolt(self, text, obs, joints, dets):
+        """A tall M16 bolt can show only a short sliver next to the fixture."""
+        ev = self.evidence
+        if ev is None or self.fixture is None or ev.filled(planner.BORES) != ["bore_m16"]:
+            return None
+        wants = planner.parse_instruction(text)
+        if len(wants) != 2 or not any(g["kind"] == "nut" for g in self.done_goals):
+            return None
+        remaining = planner._remaining(wants, self.done_goals)
+        if len(remaining) != 1 or (remaining[0].kind, remaining[0].select, remaining[0].seat) != (
+                "bolt", "small", "match:hole"):
+            return None
+        stationary = [d["xy"] for d in dets if max(d["length"], d["width"]) > 0.025
+                      and ev.part_change(d) < planner.STAYS]
+
+        def candidates(parts):
+            return [d for d in parts
+                    if 0.018 <= d["length"] <= 0.041 and 0.009 <= d["width"] <= 0.029 and d["hole"] < 0.05
+                    and not planner._on_fixture(d["xy"], self.fixture) and ev.part_change(d) > planner.MOVED
+                    and all(math.dist(d["xy"], xy) > 0.065 for xy in stationary)]
+
+        possible = candidates(dets)
+        if not possible:
+            local = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints, local=True, near_fixture=True)
+            possible = candidates(local)
+        if len(possible) != 1:
+            return None
+        return {"kind": "bolt", "part": possible[0], "size": 16, "seat": "bore_m16", "seat_from": "evidence",
+                "reacquire": True, "stationary": stationary}
+
     def _pick_target(self, text, dets, joints) -> None:
         self._say(f"survey: {len(dets)} parts; target {None if self.target is None else {k: (round(v, 3) if isinstance(v, float) else v) for k, v in self.target.items() if k in ('xy', 'length', 'width', 'hole')}}")
         if self.target is None or not self._plan_pick(joints):
@@ -484,7 +514,8 @@ class ScriptedTray(Policy):
             if self.measured is not None:       # back from the close-ups: plan with the measured sizes
                 dets, self.measured = self.measured, None
             else:
-                if np.abs(joints - np.asarray(perception.SURVEY_Q)).max() > 0.01:
+                after_release = self.placed > 0 and self.goal is not None and self.goal["seat"] != "tray"
+                if not perception.view_settled(joints, perception.SURVEY_Q, after_release):
                     self._hold(4); return
                 fallback.watch(self, obs)
                 dets = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints)
@@ -507,6 +538,9 @@ class ScriptedTray(Policy):
                 goals = skill_washer.restack(text, goals, dets)
             except Exception as exc:
                 self._say(f"restack error {exc!r}")
+            if not goals and (missing := self._find_unplanned_small_bolt(text, obs, joints, dets)) is not None:
+                self._say(f"reacquired small bolt at {self._fmt(missing['part'])} for bore_m16")
+                goals = [missing]
             if self.placed >= MAX_GOALS:
                 goals = []
             self.track = [g["part"]["xy"] for g in goals] + self.track[:6]
@@ -544,7 +578,8 @@ class ScriptedTray(Policy):
                                         text, self.todo[0], self._tray_xy())
             self._pick_target(text, dets, joints)
         elif self.phase == "measure":
-            if self.look_q is not None and np.abs(joints - self.look_q).max() > 0.01:
+            after_release = self.placed > 0 and self.goal is not None and self.goal["seat"] != "tray"
+            if self.look_q is not None and not perception.view_settled(joints, self.look_q, after_release):
                 self._hold(2); return
             d = self.looks.pop(0)
             near = [z for z in perception.detect_parts(_rgb(obs["images"]["wrist"]), joints)
