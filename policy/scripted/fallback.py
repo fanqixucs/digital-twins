@@ -24,7 +24,8 @@ MAX_ROUNDS = 6              # re-survey / re-plan / retry rounds per episode
 SEATED = 0.25               # changed fraction at a seat vs the first survey view: a part arrived there
 SEAT_R = {"tray": 0.06}     # seat check radius (m); holes / pockets 0.018
 FIRST_TRIES = 2             # skill / grasp tries before the first review; 1 per retry round after it
-NUDGE_GAP = 0.06            # only nudge a part this far from the fixture (gripper-fixture contact spikes speed)
+NUDGE = 0.035               # sideways push of the goal part between retry rounds (m)
+NUDGE_GAP = 0.02            # the pushing fingers stay this far from the fixture (gripper-fixture contact spikes speed)
 SEAT_DET = 0.02             # a hole / pocket counts as filled only with a detected part this close to its centre
 
 
@@ -202,16 +203,33 @@ def _cap_tries(p, n) -> None:
 
 
 def nudge(p, det) -> bool:
-    """A different start for the next try: push the goal part ~3.5 cm along its axis with the closed fingers."""
-    from . import skill_hole, skill_pocket
-    if p.fixture is None or skill_hole.fixture_gap(p.fixture, det["xy"]) < NUDGE_GAP:
+    """A different start for the next try: push the goal part ~3.5 cm sideways (across its axis, away from the
+    fixture) with the closed fingers at half its height. Only when the fingers stay clear of the fixture."""
+    from . import skill_hole
+    from .policy import _tool_yaw
+    from .skill_pocket import LOOK_Z, PAD_DROP, TABLE_Z
+    if p.fixture is None:
         return False
-    height = 0.012 + max(0.005, 0.4 * det.get("width", 0.02))
-    path = skill_pocket.plan_knock(p._last_q(), det, p.fixture, height=height, thick=det.get("length", 0.03))
-    if path is None:
+    x, y = det["xy"]
+    a = det.get("axis_yaw", 0.0) + math.pi / 2
+    d = np.array([math.cos(a), math.sin(a)])
+    if d @ np.array([p.fixture[0] - x, p.fixture[1] - y]) > 0:
+        d, a = -d, a + math.pi
+    half = 0.5 * det.get("width", 0.02) + 0.03
+    start, end = np.array([x, y]) - d * half, np.array([x, y]) + d * (NUDGE - half + 0.03)
+    if min(skill_hole.fixture_gap(p.fixture, start), skill_hole.fixture_gap(p.fixture, end)) < NUDGE_GAP:
         return False
-    p._say(f"fallback: nudging {det.get('kind') or 'part'} at {np.round(det['xy'], 3).tolist()}")
-    p._push([q for q, _ in path], 0.0)
+    yaw = min((a, a + math.pi, a - math.pi), key=lambda v: abs((v - _tool_yaw(p._last_q()) + math.pi) % (2 * math.pi) - math.pi))
+    R = ik.rot_topdown(yaw)
+    z = TABLE_Z + max(0.005, 0.4 * det.get("width", 0.02)) + PAD_DROP
+    path = motion.move_to(p._last_q(), [start[0], start[1], LOOK_Z], R)
+    for target, st in (([start[0], start[1], z], 0.008), ([end[0], end[1], z], 0.004), ([end[0], end[1], LOOK_Z], 0.008)):
+        nxt = path and motion.cart_path(path[-1], target, R, step=st)
+        path = path + nxt[1:] if nxt else None
+    if not path:
+        return False
+    p._say(f"fallback: nudging the goal part at {np.round(det['xy'], 3).tolist()} by {NUDGE:.3f} m")
+    p._push(path, 0.0)
     p._push(motion.joint_path(p._last_q(), perception.SURVEY_Q), 1.0); p._hold(6, 1.0)
     return True
 
