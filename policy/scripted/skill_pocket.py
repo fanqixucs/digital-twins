@@ -321,3 +321,131 @@ def plan_knock(q0, nut: dict, fixture, height: float = 0.046, thick: float = 0.0
             return None
         out += _steps(p, 0.0)
     return out + _hold(out, 3)
+
+
+# ------------------------------------------------------------------ the skill as a seat skill: run(policy, goal, obs, joints)
+# Registered as ScriptedTray.SEAT_SKILLS["hex_m24" | "hex_m30" | "hex_m36"]. It queues motion on the policy and continues
+# itself through policy.phase = "skill" / policy.skill(policy, obs, joints) (a two-line dispatch in policy._step).
+# When the nut is released it counts the goal (policy.placed += 1 if the policy tracks goals) and goes back to the survey.
+HELD = (0.12, 0.92)       # proprio gripper after closing: ~0.07 = closed on nothing, 1.0 = never closed
+MAX_ATTEMPTS = 3
+MAX_KNOCKS = 2
+
+
+class _State:
+    def __init__(self, episode):
+        self.episode, self.attempts, self.knocks = episode, 0, 0
+        self.target, self.look_q, self.seat = None, None, None
+
+
+def _state(policy) -> _State:
+    st = getattr(policy, "_pocket_state", None)
+    if st is None or st.episode != policy.episode:
+        st = policy._pocket_state = _State(policy.episode)
+    return st
+
+
+def _rgb(obs) -> np.ndarray:
+    import base64
+    import io
+    from PIL import Image
+    with Image.open(io.BytesIO(base64.b64decode(obs["images"]["wrist"]))) as im:
+        return np.asarray(im.convert("RGB"))
+
+
+def _queue(policy, steps) -> None:
+    for q, g in steps:
+        policy.queue.append((np.asarray(q, float), float(g)))
+    if steps:
+        policy.gripper = float(steps[-1][1])
+
+
+def _to_survey(policy, then: str = "survey") -> None:
+    from .perception import SURVEY_Q
+    policy._push(motion.joint_path(policy._last_q(), SURVEY_Q), 1.0)
+    policy._hold(6, 1.0)
+    policy.phase = then
+
+
+def _fmt(d) -> dict:
+    return {k: (round(v, 4) if isinstance(v, float) else v) for k, v in d.items() if k != "all"}
+
+
+def run(policy, goal: dict, obs, joints) -> None:
+    """Start the skill for goal = {part: survey detection (xy, flat_yaw, hole, width, axis_yaw), seat: hex_mXX, ...}."""
+    st = _state(policy)
+    det = goal["part"]
+    if st.attempts >= MAX_ATTEMPTS:
+        policy._say("pocket: out of attempts"); policy.phase = "done"; return
+    st.seat = goal.get("seat")
+    st.target = {"xy": list(det["xy"]), "flat_yaw": det.get("flat_yaw", 0.0), "survey": det,
+                 "standing": det.get("hole", 1.0) < 0.03 and det.get("width", 1.0) < 0.04 and st.knocks < MAX_KNOCKS}
+    steps = plan_look(policy._last_q(), det["xy"])
+    policy._say(f"pocket: nut at {[round(v, 3) for v in det['xy']]} -> {st.seat}; look {None if steps is None else len(steps)} steps")
+    if steps is None:
+        policy.phase = "done"; return
+    _queue(policy, steps)
+    st.look_q = steps[-1][0]
+    policy.skill, policy.phase = _look_and_pick, "skill"
+
+
+def _look_and_pick(policy, obs, joints) -> None:
+    st = _state(policy)
+    if np.abs(np.asarray(joints) - st.look_q).max() > 0.01:
+        policy._hold(3); return
+    rgb = _rgb(obs)
+    from .perception import _robot_mask
+    m = measure_nut(rgb, joints, st.target["xy"], _robot_mask())
+    lying = m is not None and m["iou"] >= 0.85                 # a clean hex in the close-up: it lies flat
+    if st.target["standing"] and not lying:                     # on edge: knock it flat, then back to the survey
+        s = measure_standing(rgb, joints, st.target["xy"], _robot_mask())
+        policy._say(f"pocket: nut on edge {s}; knocking it over")
+        if s is None:
+            s = {"xy": st.target["xy"], "axis_yaw": st.target["survey"].get("axis_yaw", 0.0) + math.pi / 2}
+        steps = plan_knock(policy._last_q(), s, policy.fixture)
+        st.knocks += 1
+        if steps is None:
+            policy._say("pocket: no knock plan"); policy.phase = "done"; return
+        _queue(policy, steps)
+        _to_survey(policy)
+        return
+    policy._say(f"pocket: close-up {None if m is None else _fmt(m)}")
+    if m is None or m["iou"] < 0.5:                             # fall back on the survey estimate
+        m = {"xy": st.target["xy"], "flat_yaw": st.target["flat_yaw"],
+             "kind": next((k for k, v in NUTS.items() if v[2] == st.seat), "nut_m30")}
+    elif st.seat and NUTS[m["kind"]][2] != st.seat:
+        policy._say(f"pocket: close-up says {m['kind']}, plan said {st.seat}; using the close-up size")
+    st.target.update(m)
+    steps, _R = plan_pick(policy._last_q(), st.target)
+    if steps is None:
+        policy._say("pocket: no pick plan"); policy.phase = "done"; return
+    _queue(policy, steps)
+    st.attempts += 1
+    policy.skill = _check_and_insert
+
+
+def _check_and_insert(policy, obs, joints) -> None:
+    st = _state(policy)
+    grip = float(obs["proprio"]["gripper"])
+    if not HELD[0] < grip < HELD[1]:
+        policy._say(f"pocket: grasp missed (gripper {grip:.2f}); attempt {st.attempts}/{MAX_ATTEMPTS}")
+        _to_survey(policy, "survey" if st.attempts < MAX_ATTEMPTS else "done")
+        return
+    seat = NUTS[st.target["kind"]][2] or st.seat
+    steps = plan_insert(policy._last_q(), policy.fixture, st.target["kind"], seat)
+    policy._say(f"pocket: holding the nut (gripper {grip:.2f}); insert into {seat}: {None if steps is None else len(steps)} steps")
+    if steps is None:
+        policy.phase = "done"; return
+    _queue(policy, steps)
+    policy.skill = _finish
+
+
+def _finish(policy, obs, joints) -> None:
+    if getattr(policy, "n_goals", None):          # the planner's policy: count it and re-survey for the next goal
+        policy.placed += 1
+        _to_survey(policy)
+    else:
+        policy.phase = "done"
+
+
+SEAT_SKILLS = {"hex_m24": run, "hex_m30": run, "hex_m36": run}
