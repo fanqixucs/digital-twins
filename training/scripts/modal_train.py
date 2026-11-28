@@ -1,24 +1,24 @@
 """
 Reality Check: fine-tune SmolVLA on the organisers' real-arm dataset, on a rented Modal GPU.
 
-Run from this folder:
-    modal run modal_train.py::inspect_data                       # no GPU: prints the dataset's features
-    modal run modal_train.py::train --tag smoke --steps 20 --save-freq 20          # ~5 min smoke test
+Runs in the Modal environment "digital-twins" (our outpost: its HF secret and Volume live there), so pass -e:
+    modal run -e digital-twins modal_train.py::inspect_data                       # no GPU: prints the dataset's features
+    modal run -e digital-twins modal_train.py::train --tag smoke --steps 20 --save-freq 20          # ~5 min smoke test
 
 Staged training (each stage continues from the previous one's last checkpoint, so nothing is wasted):
-    modal run --detach modal_train.py::train --tag stage1 --steps 1500 --save-freq 500
-    modal run --detach modal_train.py::train --tag stage2 --steps 3000 --init-from stage1
+    modal run -e digital-twins --detach modal_train.py::train --tag stage1 --steps 1500 --save-freq 500
+    modal run -e digital-twins --detach modal_train.py::train --tag stage2 --steps 3000 --init-from stage1
 
 Real + sim data (this LeRobot version trains on ONE dataset, so merge first, on the Modal Volume):
-    modal run modal_train.py::merge_data --name rc-mix-v1 \
+    modal run -e digital-twins modal_train.py::merge_data --name rc-mix-v1 \
         --sources "w3joe/reality-check-dataset@v3.0,digital-twins-rc/rc-sim-demos-tray-v2@v3.0"
-    modal run --detach modal_train.py::train --tag stage3 --steps 3000 --init-from stage2 --mix rc-mix-v1
+    modal run -e digital-twins --detach modal_train.py::train --tag stage3 --steps 3000 --init-from stage2 --mix rc-mix-v1
 
 Leave out bad episodes (0-based episode_index, as on the HF visualizer; in a merged set the organisers' 90 come first, 0-89):
-    modal run --detach modal_train.py::train --tag clean1 --exclude 33,42,46,48,51,56,66,88
+    modal run -e digital-twins --detach modal_train.py::train --tag clean1 --exclude 33,42,46,48,51,56,66,88
 
 What it trains:
-    dataset  w3joe/reality-check-dataset @ v3.0 (90 real UR12e episodes, 20 Hz, cameras left/right/wrist)
+    dataset  digital-twins-rc/rc-real-002-clean-tray @ main (82 cleaned real UR12e episodes, 20 Hz, cameras left/right/wrist)
     model    lerobot/smolvla_base, with LeRobot 0.7.0 (the same version as the judging image)
     action   7 numbers: the NEXT ABSOLUTE joint angles (6) + the gripper command, as the dataset stores them.
              Our policy wrapper turns them into joint deltas at inference (target minus current target, clipped
@@ -36,8 +36,9 @@ import modal
 
 LEROBOT_VERSION = "0.7.0"      # = the judging image (runtime/locks/requirements.amd64.txt)
 VOL_PATH = "/vol"
-DATASET = "w3joe/reality-check-dataset"
-DATASET_REVISION = "v3.0"
+DATASET = "digital-twins-rc/rc-real-002-clean-tray"
+DATASET_REVISION = "main"   # no v3.0 tag on this repo
+MODAL_ENV = os.environ.get("MODAL_ENVIRONMENT", "digital-twins")
 # Training GPU. The smoke run was GPU-bound (~0.9 s/step on an A10), so a faster chip = faster training.
 # Override per run: RC_GPU=A10 modal run ...   (H100 ~$3.95/h, A10 ~$1.10/h)
 GPU = os.environ.get("RC_GPU", "H100")
@@ -54,8 +55,8 @@ image = (
 )
 
 app = modal.App("reality-check-train", image=image)
-volume = modal.Volume.from_name("reality-check", create_if_missing=True)
-hf_secret = modal.Secret.from_name("huggingface")  # holds HF_TOKEN; never printed
+volume = modal.Volume.from_name("reality-check", create_if_missing=True, environment_name=MODAL_ENV)
+hf_secret = modal.Secret.from_name("dt-hf-token", environment_name=MODAL_ENV)  # holds HF_TOKEN; never printed
 
 # smolvla_base names its three camera slots camera1..3; the dataset says left/right/wrist.
 # A wrong map doesn't crash anything: the robot just flails. Keep this identical in the policy wrapper.
