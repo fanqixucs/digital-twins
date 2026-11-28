@@ -29,9 +29,9 @@ except Exception:  # optional twin setup can fail during import
     plan_in_twin, EMPTY_GRIPPER = None, 0.09
 
 try:
-    from ..safety import limit_step
+    from ..safety import inside, limit_step
 except ImportError:  # pragma: no cover
-    from policy.safety import limit_step
+    from policy.safety import inside, limit_step
 
 GRASP_Z = -0.0473      # gripperframe height (base frame) for lying bolts: measured from 258 successful sim demos
 GRASP_Z_WASHER = -0.054  # a 5 mm washer needs the pads lower (engine test: holds from -0.052 down)
@@ -173,6 +173,7 @@ class ScriptedTray(Policy):
         self.segments = []
         self.looks = []
         self.look_q = None
+        self.refused = False
         self.cands = []
         self.measured = None
         self.memo = None
@@ -217,6 +218,7 @@ class ScriptedTray(Policy):
             if not ok:
                 self._say("safety layer refused a step; holding")
                 self.queue.clear()
+                self.refused = True
                 break
             self.cmd = self.cmd + delta
             actions.append({"type": "joint_delta", "values": [float(v) for v in delta], "gripper": float(g)})
@@ -269,12 +271,48 @@ class ScriptedTray(Policy):
         while self.looks:
             d = self.looks[0]
             q = self._look_q(d["xy"], self._last_q())
-            if q is not None:
-                self._push(motion.joint_path(self._last_q(), q), 1.0); self._hold(SETTLE_STEPS, 1.0)
+            path = motion.joint_path(self._last_q(), q) if q is not None else []
+            if q is not None and all(inside(p) for p in path):    # a look the safety layer would refuse: skip it
+                self._push(path, 1.0); self._hold(SETTLE_STEPS, 1.0)
                 self.look_q = q
                 return True
             self.looks.pop(0)
         return False
+
+    def _retreat_path(self):
+        """Back to the survey pose from the commanded pose, staying inside the safety limits (straight up first if
+        the direct joint move would leave them). None if neither does."""
+        q = np.asarray(self.cmd, float)
+        direct = motion.joint_path(q, perception.SURVEY_Q)
+        if all(inside(p) for p in direct):
+            return direct
+        T = geom.gripperframe(q)
+        up = motion.cart_path(q, list(T[:2, 3]) + [max(T[2, 3] + 0.08, 0.15)], T[:3, :3]) or []
+        path = up + motion.joint_path(up[-1] if up else q, perception.SURVEY_Q)
+        return path if all(inside(p) for p in path) else None
+
+    def _recover(self) -> bool:
+        """A step was refused (it would have left the safety limits) in a skill or a close-up look: instead of
+        holding there for the rest of the episode, go back to the survey pose and re-plan. False: not handled."""
+        if self.phase not in ("skill", "measure", "survey"):
+            return False
+        path = self._retreat_path()
+        if path is None:
+            return False
+        self._say("re-planning from the survey pose after the refused step")
+        self._push(path, 1.0); self._hold(6, 1.0)
+        if self.phase == "measure":                 # drop that look, keep the survey's size for it
+            if self.looks:
+                self.looks.pop(0)
+            if self._next_look():
+                return True
+            self.measured = self.cands
+        elif self.phase == "skill" and hasattr(self.skill, "on_refused"):
+            self.skill.on_refused(); return True
+        self.skill = None
+        self.attempts += 1
+        self.phase = "survey" if self.attempts < MAX_ATTEMPTS else "done"
+        return True
 
     def _tray_xy(self):
         if self.fixture is None:
@@ -377,6 +415,10 @@ class ScriptedTray(Policy):
     def _step(self, obs) -> None:
         joints = np.asarray(obs["proprio"]["joint_pos"], float)
         grip = float(obs["proprio"]["gripper"])
+        if self.refused:
+            self.refused = False
+            if self._recover():
+                return
         if self.phase == "start":
             t0 = time.time()
             (x, y, yaw), score = perception.fit_fixture(_rgb(obs["images"]["wrist"]), joints)
