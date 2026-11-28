@@ -8,7 +8,9 @@ It runs the three pieces judging runs, side by side on one machine:
 
 Then it turns the runner's journals into mp4s (left | right | wrist) so we can watch what the arm did.
 
-Run from this folder (needs the organisers' contestant pack next to the repo, or RC_PACK=/path/to/pack):
+Run from this folder using the pinned organiser pack:
+    export RC_PACK=/path/to/reality-check-practice
+    test "$(cat "$RC_PACK/PUBLISHED_FROM")" = a4979fcf6edbb147c6e76ac9f7c1f22112e00589 || exit 1
     modal run modal_eval.py::evaluate --ckpt-tag smoke --seeds 0 --max-steps 200     # quick wiring check
     modal run modal_eval.py::evaluate --ckpt-tag stage1 --seeds 0-3                 # 2 tasks x 4 seeds
     modal volume get reality-check evals/<name> ./evals                             # download videos + results

@@ -47,8 +47,9 @@ Submitted 16:49, scored 17:01. Repo `f2ed606`, model `digital-twins-rc/smolvla` 
 **Reading:** real-only data never brings the arm within 19 cm of a part (it reaches for where parts were in the real
 recordings). The sim data is what makes it reach, grasp and score. What costs points now is **protective stops**: the arm
 presses into the fixture (600–950 N), contact holds it back while the command keeps moving, then it snaps past 0.6 m/s.
-**Fix in progress:** the policy tracks its commanded target and keeps it within ~3 cm of the real arm (gap guard) +
-flange speed cap 0.45 m/s + safety-box guard (`policy/safety.py`). Re-testing clean1 with it now.
+**Guard implemented; clean1 retest pending:** the policy estimates the commanded target and limits its flange
+to ~3 cm from the last measured flange, in addition to the planned flange speed and workspace/J1/J3 checks
+(`policy/safety.py`). Validate stop counts, task completions and `/act` time on practice pack `a4979fc`.
 
 ## Results so far
 Each test = the 2 public tasks × 4 seeds = **8 attempts** of 60 s each, in the organisers' sim.

@@ -45,12 +45,15 @@ This repo is private, so either make it public at submit time, or push the submi
    Keep the `policy/` and `smolvlm2/` safetensors and processor/tokenizer files, but omit unused `smolvlm2/onnx/`
    exports. If already present on HF, delete the ONNX files in the **next** model revision; excluding them from a
    local download or upload alone doesn't clean the remote snapshot. The judged policy does not use ONNX Runtime.
-2. Run `python3 scripts/pre_submit.py --pack /path/to/current/contestant-pack --weights /path/to/snapshot`.
+2. Verify the practice pack's `PUBLISHED_FROM` is `a4979fcf6edbb147c6e76ac9f7c1f22112e00589`, then run
+   `python3 scripts/pre_submit.py --pack /path/to/reality-check-practice --weights /path/to/snapshot`.
    Require `ALL PASS` from the offline load and sample `/act` check. Without `--weights`, this is a contract-only check.
 3. Use the current contestant pack's practice tool on both public tasks and reserved seeds (see
    [the policy contract](docs/02-policy-contract.md#testing-locally-before-a-human-submits)). Keep the `/act` budget
    under **60 s** per repetition. `RC_ACTIONS_PER_CALL` controls chunk size for local eval (default **10**, valid range
-   1–16); smaller chunks can react sooner but call inference more often. Don't assume the judge sets custom variables.
+   1–16); the safety guard holds the rest of a blocked chunk rather than requesting an early inference.
+   The policy also stops starting inference when another call would exceed its estimated 60 s budget.
+   Don't assume the judge sets custom variables.
 
 **Run #40** loaded the stage-2 checkpoint and completed all eight public repetitions at 1,200 steps with no
 credited progress. The Modal/Hub warnings came from training scripts, and the weight snapshot's ONNX files were
