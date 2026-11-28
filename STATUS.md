@@ -47,13 +47,13 @@ data fixes that: in stage 3a (sim tray data only) the arm goes straight to the r
 
 ## Next
 1. Devin's tray **v2** → **stage 3** (real + sim) → sim test. Ready and tested (merge → train on the merged set):
-   `modal run training/modal_train.py::merge_data --name rc-mix-v1 --sources "w3joe/reality-check-dataset@v3.0,digital-twins-rc/rc-sim-demos-tray-v2@v3.0"`
-   then `modal run --detach training/modal_train.py::train --tag stage3 --steps 3000 --init-from stage2 --mix rc-mix-v1`
+   `modal run training/scripts/modal_train.py::merge_data --name rc-mix-v1 --sources "w3joe/reality-check-dataset@v3.0,digital-twins-rc/rc-sim-demos-tray-v2@v3.0"`
+   then `modal run --detach training/scripts/modal_train.py::train --tag stage3 --steps 3000 --init-from stage2 --mix rc-mix-v1`
 2. **Submit the first model that scores points.** (The pipeline test, run #40, is in.)
 3. Then repeat every hour: more/varied sim data → train → test → submit if better.
 
 ## Where things are
-- **Code:** `policy/rc_smolvla.py` (the policy), `training/modal_train.py` (training), `training/modal_eval.py` (sim test + upload)
+- **Code:** `policy/rc_smolvla.py` (the policy), `training/scripts/modal_train.py` (training), `training/scripts/modal_eval.py` (sim test + upload)
 - **Weights:** Emilija's Modal volume `reality-check` (`train/<run>/checkpoints/`). Submitted ones go to the HF org
   [digital-twins-rc](https://huggingface.co/digital-twins-rc) as `digital-twins-rc/smolvla` (public, as the rules require)
 - **Rules, scoring, API, plan:** [`docs/`](docs/). Start with `docs/00-START-HERE.md` (written so coding agents can use it too)
