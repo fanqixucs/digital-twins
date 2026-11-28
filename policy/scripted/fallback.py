@@ -234,4 +234,4 @@ def step(p, obs, joints) -> None:
         fb = p.fb or {}                      # None when a skill gave up before the fallback ever ran
         if fb.pop("to_planner", False):
             p.phase = "survey"; return
-        engage(p, obs, joints, fb.get("goal"))
+        engage(p, obs, joints, fb.get("goal") or getattr(p, "fb_goal", None))

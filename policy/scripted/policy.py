@@ -176,7 +176,7 @@ class ScriptedTray(Policy):
         self.measured = None
         self.memo = None
         self.skill = None
-        self.fb = None                 # fallback.py state
+        self.fb = self.fb_goal = None  # fallback.py state; the planner goal a skill is working on
         self.log: list[str] = []
         self.evidence = None       # planner.GoalEvidence from the step-0 vs goal images
         self.n_goals = None        # goals planned at the first survey
@@ -316,6 +316,7 @@ class ScriptedTray(Policy):
         """A hole / pocket goal: a registered skill for the seat, else the twin's fixture path - only when the plan is
         the public fixture task's (the twin always inserts the shorter bolt and the M30 nut: elsewhere a decoy)."""
         skill = self.SEAT_SKILLS.get(goal["seat"])
+        self.fb_goal = goal
         if skill is not None:
             if skill(self, goal, obs, joints) is not False:
                 if self.phase == "done":        # the skill gave up
