@@ -226,7 +226,7 @@ def upload(ckpt_tag: str, repo_id: str, ckpt: str = "last"):
     stage = Path("/tmp/upload")
     shutil.copytree(ckpt_dir.resolve(), stage / "policy")
     shutil.copytree(snapshot_download(BACKBONE), stage / "smolvlm2", symlinks=False,
-                    ignore=shutil.ignore_patterns(".cache"))
+                    ignore=shutil.ignore_patterns(".cache", "onnx"))  # ONNX exports: ~5.9 GB we never load
     (stage / "README.md").write_text(MODEL_CARD.format(repo_id=repo_id, ckpt_tag=ckpt_tag, ckpt=ckpt, backbone=BACKBONE))
     for p in sorted(stage.rglob("*")):
         if p.is_file():
