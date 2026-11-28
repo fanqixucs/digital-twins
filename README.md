@@ -4,6 +4,8 @@ Our team's entry for **Reality Check** (AI Engine robotics hackathon, London, 28
 UR12e + Robotiq 2F-140 arm in the organisers' MuJoCo sim from 3 cameras + an instruction, then the real arm if we make
 the top 3. **Submissions close Sun 29 Nov 12:30.**
 
+**Where we are, the plan and who's doing what: [`STATUS.md`](STATUS.md).**
+
 Start with [`docs/`](docs/): the rules and scoring, the policy API, the model/data plan and the lessons so far.
 The official contestant pack (rules, sim engine, practice tool) is https://github.com/lucasucal/reality-check-contestants.
 The organisers' zip of it may be newer.
@@ -19,7 +21,7 @@ The organisers' zip of it may be newer.
 | `training/modal_train.py` | Fine-tunes `lerobot/smolvla_base` on `w3joe/reality-check-dataset` (90 real-arm episodes) on Modal, with LeRobot 0.7.0 = the judging image's version |
 | `docs/` | The team briefing (also written to be handed to coding agents such as Devin) |
 
-## Status (Sat 28 Nov, ~13:00)
+## Status (Sat 28 Nov, ~13:00; see STATUS.md for the latest)
 - The official sim engine and practice runner work locally (macOS native, `MUJOCO_GL=cgl`).
 - The dataset loads on Modal, and a 20-step smoke training run saves checkpoints.
   The checkpoint-label fix is applied automatically, because fine-tuning from `smolvla_base` saves the base model's
