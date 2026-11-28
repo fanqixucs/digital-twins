@@ -6,6 +6,7 @@ Weights come from the Modal Volume rc-vlm-weights mounted at /weights (RC_WEIGHT
 
     uvx modal run --detach training/vlm/modal_smoke.py                 # default jobs, RC_VLM_MODE=fallback
     uvx modal run --detach training/vlm/modal_smoke.py --mode empty --jobs 'x04_small_nut_big_pocket:5'
+    uvx modal run --detach training/vlm/modal_smoke.py --mode off --tag base   # same episodes, hook disabled
 Results: printed, and written per episode to the Volume at smoke/<tag>/ (`uvx modal volume get rc-vlm-weights smoke/<tag>`).
 """
 from __future__ import annotations
@@ -43,6 +44,8 @@ app = modal.App("rc-vlm-smoke", image=image)
 def episode(job: dict, mode: str, tag: str) -> dict:
     import os
     os.environ["RC_VLM_MODE"] = mode
+    if mode == "off":                        # baseline: the policy exactly as without the hook
+        os.environ["RC_VLM"] = "0"
     sys.path[:0] = ["/repo/training/scripts", "/repo", "/repo/rc_sdk", "/engine"]
     import scripted_eval as se
     from policy.scripted import vlm_planner
