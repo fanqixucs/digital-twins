@@ -218,6 +218,8 @@ _GRIP_TABLE = [(0.073, 0.0), (0.144, 0.016), (0.216, 0.024), (0.327, 0.036), (0.
 
 def grip_width(grip: float) -> float:
     xs = [g for g, _ in _GRIP_TABLE]; ys = [w for _, w in _GRIP_TABLE]
+    if grip > xs[-1]:          # beyond the widest measured head: extrapolate (a clamp would read 'M30 head')
+        return float(ys[-1] + (grip - xs[-1]) * (ys[-1] - ys[-2]) / (xs[-1] - xs[-2]))
     return float(np.interp(grip, xs, ys))
 
 
@@ -249,6 +251,42 @@ def _joint_move_safe(q0, q1):
     return path if all(_safe(p) for p in path) else None
 
 
+# what a closed grip of a given width can be: (lo, hi, centre m, bolt size, on the head?). A hex head reads between
+# its across-flats and across-corners width (1.155 x), a shank about its diameter.
+_GRIP_KINDS = ([(BOLTS[k]["d"] - 0.003, BOLTS[k]["d"] + 0.003, BOLTS[k]["d"], k, False) for k in BOLTS]
+               + [(BOLTS[k]["af"] - 0.004, BOLTS[k]["af"] * 1.155 + 0.002, BOLTS[k]["af"], k, True) for k in BOLTS])
+BORE_D = {"bore_m16": 0.020, "bore_m24": 0.028, "bore_m30": 0.035}
+SIZE_ORDER = ("bore_m16", "bore_m24", "bore_m30")
+
+
+def classify_grip(grip: float, prior: str):
+    """(bolt size, on the head?) for a closed grip, or None (nothing / never closed / nothing like a bolt). 24 mm is
+    an M16 head or an M24 shank, ~30-33 mm an M30 shank or an M24 head: `prior` (the expected size) breaks ties."""
+    w = grip_width(grip)
+    if grip > 0.9 or w < 0.010:
+        return None
+    hits = [c for c in _GRIP_KINDS if c[0] <= w <= c[1]]
+    if not hits:
+        return None
+    best = min(hits, key=lambda c: (c[3] != prior, abs(c[2] - w)))
+    return best[3], best[4]
+
+
+def fits(bolt: str, seat: str) -> bool:
+    """A bolt can stand in a bore: shank narrower than the bore, head wider (else it falls in), not too long."""
+    b = BOLTS[bolt]
+    depth = {"bore_m16": 0.055, "bore_m24": 0.075, "bore_m30": 0.105}[seat]
+    return b["d"] < BORE_D[seat] and b["af"] > BORE_D[seat] and b["length"] <= depth
+
+
+def set_bolt(info: dict, bolt: str) -> dict:
+    """Re-derive the grasp geometry that depends on the bolt size (the grasp height z stays what was commanded)."""
+    if bolt != info["bore"]:
+        b = BOLTS[bolt]
+        info.update(bore=bolt, d=float(info["z"] - (TABLE_Z + 0.5 * b["af"])), grasp_u=0.5 * b["head"] - GRASP_IN)
+    return info
+
+
 def size_from_grip(info: dict, grip: float) -> dict:
     """The held head's width names the bolt more reliably than the top-view length: re-pick the bore (and the
     grasp geometry that depends on it) when they disagree. Returns info (updated in place)."""
@@ -277,8 +315,8 @@ def _ry(t: float) -> np.ndarray:
 def plan_insert(q0, info: dict, fixture):
     """From a closed grasp (gripper at q0, just lifted): carry, re-orient head-up, insert into the bore, release,
     retreat. Returns waypoints or None."""
-    bore = info["bore"]; b = BOLTS[bore]
-    cx, cy = bore_xy(fixture, bore)
+    bore = info["bore"]; b = BOLTS[bore]                      # the bolt's size (its geometry)
+    cx, cy = bore_xy(fixture, info.get("seat") or bore)        # the bore it goes into (a larger one when swapped)
     fyaw = fixture[2]
     d = info["d"]
     below = info["grasp_u"] + b["length"]                      # grasp point above the tip
@@ -560,8 +598,12 @@ class HoleRun:
     def __init__(self, policy, goal: dict, trust_seat: bool = True):
         self.p = policy
         self.det = dict(goal["part"])
-        self.bore = goal.get("seat") or bore_for(self.det)
+        self.seat = goal.get("seat") or bore_for(self.det)       # the bore to fill
+        self.bore = self.seat                                     # the bolt's size: expected to match, checked by grip
         self.trust_seat = trust_seat
+        # a smaller bolt may go into a larger bore only when the goal names that bore or the goal picture shows it
+        # filled; a seat inferred from the bolt's own size (or none) never takes another size (a decoy?)
+        self.swap_ok = goal.get("seat_from") in ("text", "evidence")
         self.state = "start"
         self.info = None
         self.look_q = None
@@ -722,7 +764,7 @@ class HoleRun:
         if getattr(self, "head_dir", None) is not None:      # we laid it down: we know which end is the head
             t = orient_by(t, self.head_dir)
         if not self.trust_seat:
-            self.bore = bore_for(t)
+            self.bore = self.seat = bore_for(t)
         self.det = t
         self._grasp(t)
 
@@ -750,19 +792,22 @@ class HoleRun:
         self._back_to_survey(why)
 
     def _check(self, obs, joints, grip):
-        info, b = self.info, BOLTS[self.info["bore"]]
+        info = self.info
         w = grip_width(grip)
-        head = head_in_grip(grip, info["bore"])
-        self.say(f"gripper {grip:.3f} (~{w * 1000:.0f} mm) after closing; head in grip: {head}, probes {info['probes']}")
-        widest = b["af"] if self.trust_seat else BOLTS["bore_m30"]["af"]   # untrusted size: a bigger head may come
-        if w > widest + WIDE_SLACK:
+        c = classify_grip(grip, info["bore"])
+        self.say(f"gripper {grip:.3f} (~{w * 1000:.0f} mm) after closing: "
+                 f"{'nothing' if c is None else ('M' + c[0][-2:] + (' head' if c[1] else ' shank'))}, probes {info['probes']}")
+        widest = BOLTS["bore_m30"]["af"] if (self.swap_ok or not self.trust_seat) else BOLTS[self.seat]["af"]
+        if w > widest + WIDE_SLACK and grip <= 0.9:
             self._release_and_survey("closed wider than the head: not across the bolt; looking again"); return
-        if head is False and info["probes"] < max(MAX_PROBES, math.ceil(b["length"] / PROBE_STEP)):
-            probe = plan_probe(self.p._last_q(), info)
-            if probe is not None:
-                self.say("closed on the shank; probing toward the head")
-                self.push(probe); return
-        if head is None and info["probes"] > 0:
+        if c is not None and not c[1]:                      # on a shank: that size; probe toward the head
+            set_bolt(info, c[0])
+            if info["probes"] < max(MAX_PROBES, math.ceil(BOLTS[c[0]]["length"] / PROBE_STEP)):
+                probe = plan_probe(self.p._last_q(), info)
+                if probe is not None:
+                    self.say("closed on the shank; probing toward the head")
+                    self.push(probe); return
+        if c is None and info["probes"] > 0 and grip <= 0.9:
             # shank, then nothing one probe further: the shank ends there, so that end is the tip
             tip = tip_from_probes(info)
             hd = _wrap(info["head_yaw"] + math.pi)
@@ -772,16 +817,24 @@ class HoleRun:
             self.det = det
             if self._tries() < MAX_TRIES + 1:
                 self._grasp(det); return
-        if head is not True:
+        if c is None or not c[1]:
             self._release_and_survey("no head in the grip; looking again"); return
-        was = info["bore"]
-        size_from_grip(info, grip)
-        if info["bore"] != was:
-            if self.trust_seat:     # the goal asked for `was`: holding another size means the wrong bolt (a decoy?)
-                new, info["bore"] = info["bore"], was
-                self._release_and_survey(f"the head in the grip fits {new}, not the goal's {was}; looking again")
-                return
-            self.say(f"the head in the grip is a {info['bore'][-3:]} head, not {was[-3:]}: going to {info['bore']}")
+        bolt = c[0]
+        set_bolt(info, bolt)
+        self.bore = bolt
+        seat = self.seat
+        if bolt != seat:
+            if not self.trust_seat:                          # our own hook: the bore follows the bolt
+                seat = self.seat = bolt
+                self.say(f"an M{bolt[-2:]} head: going to {seat}")
+            elif SIZE_ORDER.index(bolt) > SIZE_ORDER.index(seat):
+                self._release_and_survey(f"an M{bolt[-2:]} head is too big for {seat}; looking again"); return
+            elif not (self.swap_ok and fits(bolt, seat)):
+                why = "the goal seat only follows the bolt's size" if not self.swap_ok else "it does not stand in it"
+                self._release_and_survey(f"an M{bolt[-2:]} bolt, not for {seat} ({why}); looking again"); return
+            else:
+                self.say(f"an M{bolt[-2:]} bolt into {seat} (the goal's seat; a smaller bolt stands in it)")
+        info["seat"] = seat
         ins = plan_insert(self.p._last_q(), info, self.p.fixture)
         if ins is None:
             self._release_and_survey("insert plan failed"); return
@@ -791,7 +844,7 @@ class HoleRun:
         self.state = "done"
 
     def _done(self, obs, joints, grip):
-        self.say(f"bolt released over {self.info['bore']}")
+        self.say(f"M{self.info['bore'][-2:]} bolt released over {self.info.get('seat', self.info['bore'])}")
         self._finish()
 
 
