@@ -33,7 +33,7 @@ PAD_DROP = 0.131          # gripperframe -> bottom of the closed pads (lying was
 GRIP_OVERLAP = 0.013      # how much of the nut's height the pads hold (from its top)
 CARRY_Z = 0.15
 INSERT_DEPTH = 0.004      # nut bottom this far below the pocket top when we let go (inside the 4 mm lead-in)
-CLOSE_STEPS, OPEN_STEPS, SETTLE = 16, 10, 6
+CLOSE_STEPS, OPEN_STEPS, SETTLE = 12, 6, 3
 SIXTY = math.pi / 3
 RATIO = 1.3               # part pixels: V over the local background median
 

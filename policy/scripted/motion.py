@@ -66,6 +66,8 @@ def retime(qs, slow_tail: float = 0.0, max_step: float = MAX_JOINT_STEP,
     u = np.r_[0.0, np.cumsum(cost)]
     if u[-1] <= 1e-9:
         return []
+    if u[-1] <= 1.0:          # a hop within one cruise step (chained small segments): one step, no ramp
+        return [qs[-1]]
     out = []
     for s in _profile(float(u[-1])):
         i = min(int(np.searchsorted(u, s, side="right")) - 1, len(qs) - 2)

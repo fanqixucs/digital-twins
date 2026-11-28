@@ -38,9 +38,9 @@ GRASP_Z_WASHER = -0.054  # a 5 mm washer needs the pads lower (engine test: hold
 GRASP_Z_HIGH = -0.010  # retry height when the fingers were blocked (standing bolt: grasp near its top)
 CARRY_Z = 0.15         # transfers well above the fixture top (-0.072)
 RELEASE_Z = 0.02       # over the tray
-CLOSE_STEPS, OPEN_STEPS = 14, 10
+CLOSE_STEPS, OPEN_STEPS = 10, 6
 HELD = (0.12, 0.92)    # proprio gripper after closing: ~0.07 = closed on nothing, 1.0 = never closed
-SETTLE_STEPS = 6       # let the arm (which lags its command ~1 step) reach the bottom before closing
+SETTLE_STEPS = 3       # let the arm (which lags its command ~1 step) reach the bottom before closing
 MAX_ATTEMPTS = 3
 CHUNK = 16
 LOOK_Z = 0.22          # gripperframe height for close-up size checks ("the smaller bolt")
