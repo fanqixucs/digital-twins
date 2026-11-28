@@ -278,7 +278,7 @@ class ScriptedTray(Policy):
                     vg = self._check_vlm_goals(text, vg, goals)
                     if vg is None:
                         self._say("vlm hook: proposed assignment failed goal checks")
-                chosen, src = vlm_planner.choose(goals, vg, self.evidence, vlm_planner.MODE)
+                chosen, src = vlm_planner.choose(goals, vg, self.evidence, vlm_planner.MODE, text=text)
                 self.vlm_plan = list(chosen) if src == "vlm" else False
                 self._say(f"vlm hook: using the {src} plan: {planner.describe(chosen)}")
             if self.vlm_plan:
