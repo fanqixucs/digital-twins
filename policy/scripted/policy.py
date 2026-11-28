@@ -21,7 +21,7 @@ from PIL import Image
 
 from rc_sdk.policy import Policy
 
-from . import geom, ik, motion, perception, planner, skill_hole, skill_pocket
+from . import geom, ik, motion, perception, planner, skill_hole, skill_pocket, skill_washer
 
 try:
     from twin import EMPTY_GRIPPER, plan_in_twin
@@ -353,7 +353,7 @@ class ScriptedTray(Policy):
         return None if t is None else {k: (round(v, 3) if isinstance(v, float) else v) for k, v in t.items() if k in ('xy', 'length', 'width', 'hole')}
 
     # seat name -> skill(policy, goal, obs, joints); teammates register hole / pocket skills here
-    SEAT_SKILLS: dict = {**skill_pocket.SEAT_SKILLS, **{b: skill_hole.run for b in ("bore_m16", "bore_m24", "bore_m30")}}
+    SEAT_SKILLS: dict = skill_washer.register({**skill_pocket.SEAT_SKILLS, **{b: skill_hole.run for b in ("bore_m16", "bore_m24", "bore_m30")}})
 
     TWIN_GOALS = {("bolt", "bore_m16"), ("nut", "hex_m30")}   # what the twin's fixture plan does (public task 2)
 
@@ -451,8 +451,8 @@ class ScriptedTray(Policy):
                         self.phase = "measure"; return
             while self.goal is not None and self.placed > len(self.done_goals):   # a skill / the tray path placed it
                 self.done_goals.append({"kind": self.goal["kind"], "seat": self.goal["seat"]})
-            goals = planner.plan_goals(text, dets, self.fixture, evidence=self.evidence, done=self.done_goals,
-                                       track=self.track)
+            goals = skill_washer.restack(text, planner.plan_goals(text, dets, self.fixture, evidence=self.evidence,
+                                                                  done=self.done_goals, track=self.track), dets)
             if self.placed >= MAX_GOALS:
                 goals = []
             self.track = [g["part"]["xy"] for g in goals] + self.track[:6]
