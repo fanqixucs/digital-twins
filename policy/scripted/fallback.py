@@ -23,7 +23,7 @@ RETRY_UNTIL = 850           # last step a full retry may start (successes take 2
 MAX_ROUNDS = 6              # re-survey / re-plan / retry rounds per episode
 SEATED = 0.25               # changed fraction at a seat vs the first survey view: a part arrived there
 SEAT_R = {"tray": 0.06}     # seat check radius (m); holes / pockets 0.018
-FIRST_TRIES = 2             # skill / grasp tries before the first review; 1 per retry round after it
+ROUND_TRIES = (3, 2)        # skill / grasp tries in retry round 1 (the skills' own count), then in later rounds
 NUDGE = 0.035               # sideways push of the goal part between retry rounds (m)
 NUDGE_CLEAR = 0.06          # no other detected part this close to the nudge path
 NUDGE_GAP = 0.02            # the pushing fingers stay this far from the fixture (gripper-fixture contact spikes speed)
@@ -191,7 +191,6 @@ def watch(p, obs) -> None:
     fb = _fb(p, obs)
     if fb.get("ref") is None:
         fb["ref"] = _rgb(obs["images"]["wrist"])
-        _cap_tries(p, FIRST_TRIES)
 
 
 def _cap_tries(p, n) -> None:
@@ -309,13 +308,13 @@ def _review(p, obs, joints) -> None:
         p.placed = max(0, min(placed, n - len(missing))) if seats else placed
         if n and p.todo is not None:                 # the tray path pops one entry per placement
             p.todo = ["planned"] * max(1, n - p.placed)
-        _cap_tries(p, 1)
+        _cap_tries(p, ROUND_TRIES[fb["rounds"] > 1])
         p.blocked, p.skill, p.measured = False, None, None
         if not n:                                    # the first plan found nothing: let the re-plan set the goal count
             p.n_goals = None
         fb.update(abandoned=set(), goal_tries={}, goal=None, tries=0, jobs=parse(obs.get("instruction") or ""))
         p._say(f"retry round {fb['rounds']}: re-survey and re-plan")
-        if left:
+        if left and fb["rounds"] > 1:                 # round 1 retries as is; later rounds start from a nudged part
             nudge(p, left[0]["part"], dets)
         p.phase = "survey"; return
     fb["partial"] = True                             # out of time: carry what is left for partial credit
