@@ -287,6 +287,9 @@ class ScriptedTray(Policy):
     def _plan_place(self) -> bool:
         fx, fy, fyaw = self.fixture
         tx, ty = self._tray_xy()
+        if (self.n_goals or 1) > 1:             # several parts for the tray: one half each, so they don't stack
+            dy = -0.04 if self.placed % 2 == 0 else 0.04
+            tx, ty = tx - math.sin(fyaw) * dy, ty + math.cos(fyaw) * dy
         yaw = _near(fyaw, _tool_yaw(self._last_q()))       # bolt axis along the tray's long side
         R = ik.rot_topdown(yaw)
         q = self._last_q()
