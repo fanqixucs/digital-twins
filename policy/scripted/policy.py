@@ -705,7 +705,10 @@ class ScriptedTray(Policy):
             # <<< goal-copy / whole-table hook
             goals = self._vlm_goals(obs, text, dets, goals)            # VLM hook (no-op when Qwen is not loaded)
             try:
-                goals = skill_washer.restack(text, goals, dets)
+                # restack builds a washer-onto-bolt goal from the detections even when the planner has none: not
+                # once that washer is placed (u14: a phantom second washer goal after "1/1 placed")
+                if goals or not any(g["kind"] == "washer" and g["seat"] is None for g in self.done_goals):
+                    goals = skill_washer.restack(text, goals, dets)
             except Exception as exc:
                 self._say(f"restack error {exc!r}")
             if not goals and (missing := self._find_unplanned_small_bolt(text, obs, joints, dets)) is not None:

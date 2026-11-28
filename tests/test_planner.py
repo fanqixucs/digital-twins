@@ -518,3 +518,13 @@ def test_washer_bolt_swap_by_height():
     for order in (("washer_hidden", "bolt_endon"), ("bolt_endon", "washer_hidden")):
         got = _targets(planner.plan_goals(instr, scene(*order), FIX, evidence=ev))
         assert got == {("washer_hidden", "bore_m30"), ("bolt_endon", "bore_m30/through")}
+
+
+def test_washer_on_standing_bolt_is_done_after_one_placement():
+    """u14 (hunt): after the washer went onto the standing bolt, a re-plan must not invent a second washer goal."""
+    instr = "Slide the washer onto the standing bolt."
+    first = planner.plan_goals(instr, scene("washer20", "bolt30"), FIX)
+    assert [(g["kind"], g["seat"]) for g in first] == [("washer", None)]
+    done = [{"kind": "washer", "seat": None}]
+    assert planner.plan_goals(instr, scene("washer20", "bolt30"), FIX, done=done) == []
+    assert planner.plan_goals("Put the washer over the upright bolt.", scene("washer33", "bolt30"), FIX, done=done) == []

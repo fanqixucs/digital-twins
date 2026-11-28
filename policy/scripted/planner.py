@@ -895,6 +895,8 @@ def _remaining(wants: list[Want], done: list[dict]) -> list[Want]:
 
 
 def _seat_ok(w: Want, seat: str) -> bool:
+    if w.seat == "on_bolt" or seat in (None, "on_bolt"):   # washer onto a standing bolt: done goals carry seat None
+        return w.seat == "on_bolt" and seat in (None, "on_bolt")
     if w.seat == "tray" or seat == "tray":
         return w.seat == seat
     return not w.seat.startswith("match") and w.seat == seat or w.seat.startswith("match") and seat != "tray"
