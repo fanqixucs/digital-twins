@@ -41,7 +41,10 @@ DATASET_REVISION = "main"   # no v3.0 tag on this repo
 MODAL_ENV = os.environ.get("MODAL_ENVIRONMENT", "digital-twins")
 # Training GPU. The smoke run was GPU-bound (~0.9 s/step on an A10), so a faster chip = faster training.
 # Override per run: RC_GPU=A10 modal run ...   (H100 ~$3.95/h, A10 ~$1.10/h)
-GPU = os.environ.get("RC_GPU", "H100")
+# A comma-separated list is a fallback order: Modal takes the first type with free capacity,
+# e.g. RC_GPU=B200,H100,A100-80GB,L40S
+GPU = [g.strip() for g in os.environ.get("RC_GPU", "H100").split(",")]
+GPU = GPU[0] if len(GPU) == 1 else GPU
 
 image = (
     modal.Image.debian_slim(python_version="3.12")
