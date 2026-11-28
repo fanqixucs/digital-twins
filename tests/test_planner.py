@@ -297,3 +297,34 @@ def test_seat_never_planned_twice():
     ev = FakeEv(("bore_m24",), ("bolt24", "bolt24@b"))
     got = planner.plan_goals("Put both bolts in their matching holes.", scene("bolt24", "bolt24@b"), FIX, evidence=ev)
     assert [g["seat"] for g in got] == ["bore_m24"]
+
+
+# ------------------------------------------------------------------ judged run #158: the forgotten nut
+SHAPES["nut30_edge_boltlike"] = (0.048, 0.017, 0.0)   # the M30 nut on a flat, measured as a thin 48 mm "bolt"
+SHAPES["bolt16_measured"] = (0.058, 0.020, 0.0)
+SHAPES["bolt24_far"] = (0.085, 0.040, 0.0)
+
+
+@pytest.mark.parametrize("nut", ["nut30_edge", "nut30_edge_boltlike"])
+@pytest.mark.parametrize("instr", [P2_TEXT, "Put the smaller bolt in the hole that matches its size and the nut in the hex pocket that matches its size.",
+                                   "Seat the nut in its hex pocket and the smaller bolt in its hole."])
+def test_run158_filled_pocket_gets_a_nut_goal(nut, instr):
+    dets = scene(nut, "bolt16_measured", "bolt24_far")
+    ev = FakeEv({"bore_m16": 0.73, "hex_m30": 0.88}, (nut, "bolt16_measured"))
+    ev.seat_change = {"bore_m16": 0.73, "hex_m30": 0.88}
+    got = {(g["part"]["label"], g["seat"]) for g in planner.plan_goals(instr, dets, FIX, evidence=ev)}
+    assert got == {("bolt16_measured", "bore_m16"), (nut, "hex_m30")}
+    # after the bolt is placed (it is off the table): the nut still gets its goal, the decoy never
+    got = [(g["part"]["label"], g["seat"]) for g in planner.plan_goals(instr, scene(nut, "bolt24_far"), FIX, evidence=ev,
+                                                                       done=[{"kind": "bolt", "seat": "bore_m16"}])]
+    assert got == [(nut, "hex_m30")]
+
+
+def test_fill_never_takes_static_or_negated():
+    ev = FakeEv({"hex_m30": 0.9}, ())
+    ev.seat_change = {"hex_m30": 0.9}
+    assert planner.plan_goals("Put the bolt in the tray.", scene("nut30", "bolt24"), FIX, evidence=ev) == []
+    ev = FakeEv({"hex_m30": 0.9}, ("nut30", "bolt24"))
+    ev.seat_change = {"hex_m30": 0.9}
+    got = planner.plan_goals("Put the bolt in the tray and leave the nuts.", scene("nut30", "bolt24"), FIX, evidence=ev)
+    assert [(g["part"]["label"], g["seat"]) for g in got] == [("bolt24", "tray")]

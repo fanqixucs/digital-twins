@@ -507,7 +507,11 @@ class ScriptedTray(Policy):
                 b = max(near, key=lambda z: z["pixels"])
                 length = _joined_length(b, near)
                 self._say(f"close-up {[round(v, 3) for v in d['xy']]}: length {d['length']:.3f} -> {length:.3f}")
-                d.update(xy=b["xy"], length=length, width=b["width"], axis_yaw=b["axis_yaw"], head_yaw=b["head_yaw"])
+                # keep the survey's width and hole: a nut standing on a flat (~46-53 x 21-31 mm) must stay nut-like
+                # for the planner; the close-up length counts only when the close-up blob itself is bolt-like
+                boltlike = length > 0.075 or length > 2.55 * max(b["width"], 1e-3)
+                d.update(xy=b["xy"], axis_yaw=b["axis_yaw"], head_yaw=b["head_yaw"], closeup_width=b["width"],
+                         **({"length": length} if boltlike else {}))
             if self._next_look():
                 return
             self.measured = self.cands
