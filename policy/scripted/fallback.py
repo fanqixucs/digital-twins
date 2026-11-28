@@ -23,6 +23,8 @@ RETRY_UNTIL = 850           # last step a full retry may start (successes take 2
 MAX_ROUNDS = 6              # re-survey / re-plan / retry rounds per episode
 SEATED = 0.25               # changed fraction at a seat vs the first survey view: a part arrived there
 SEAT_R = {"tray": 0.06}     # seat check radius (m); holes / pockets 0.018
+FIRST_TRIES = 2             # skill / grasp tries before the first review; 1 per retry round after it
+NUDGE_GAP = 0.06            # only nudge a part this far from the fixture (gripper-fixture contact spikes speed)
 SEAT_DET = 0.02             # a hole / pocket counts as filled only with a detected part this close to its centre
 
 
@@ -187,6 +189,31 @@ def watch(p, obs) -> None:
     fb = _fb(p, obs)
     if fb.get("ref") is None:
         fb["ref"] = _rgb(obs["images"]["wrist"])
+        _cap_tries(p, FIRST_TRIES)
+
+
+def _cap_tries(p, n) -> None:
+    """Leave the skills (hole, pocket) and the tray grasp n tries before they give up and come back to review."""
+    from . import skill_hole, skill_pocket
+    from .policy import MAX_ATTEMPTS
+    p._hole_tries = (p.episode, max(0, skill_hole.MAX_TRIES - n))
+    st = skill_pocket._state(p); st.attempts, st.knocks = max(0, skill_pocket.MAX_ATTEMPTS - n), 0
+    p.attempts = max(0, MAX_ATTEMPTS - n)
+
+
+def nudge(p, det) -> bool:
+    """A different start for the next try: push the goal part ~3.5 cm along its axis with the closed fingers."""
+    from . import skill_hole, skill_pocket
+    if p.fixture is None or skill_hole.fixture_gap(p.fixture, det["xy"]) < NUDGE_GAP:
+        return False
+    height = 0.012 + max(0.005, 0.4 * det.get("width", 0.02))
+    path = skill_pocket.plan_knock(p._last_q(), det, p.fixture, height=height, thick=det.get("length", 0.03))
+    if path is None:
+        return False
+    p._say(f"fallback: nudging {det.get('kind') or 'part'} at {np.round(det['xy'], 3).tolist()}")
+    p._push([q for q, _ in path], 0.0)
+    p._push(motion.joint_path(p._last_q(), perception.SURVEY_Q), 1.0); p._hold(6, 1.0)
+    return True
 
 
 def goal_seats(p) -> list[str]:
@@ -245,21 +272,23 @@ def _review(p, obs, joints) -> None:
     if complete or fb.get("partial"):
         fb["final"] = True; p.phase = "done"; return
     text = (obs.get("instruction") or "").lower()
-    if n and not plan_goals(text, dets, p.fixture, evidence=p.evidence):
+    left = plan_goals(text, dets, p.fixture, evidence=p.evidence)
+    left = [g for g in left if g["seat"] not in ok]
+    if n and not left:
         p._say("check: the planner sees no part left to place; not retrying")   # never fall to word matching
     elif step <= RETRY_UNTIL and fb["rounds"] < MAX_ROUNDS:
-        from . import skill_pocket
         fb["rounds"] += 1
         p.placed = max(0, min(placed, n - len(missing))) if seats else placed
         if n and p.todo is not None:                 # the tray path pops one entry per placement
             p.todo = ["planned"] * max(1, n - p.placed)
-        p._hole_tries = None
-        st = skill_pocket._state(p); st.attempts = st.knocks = 0
-        p.attempts, p.blocked, p.skill, p.measured = 0, False, None, None
+        _cap_tries(p, 1)
+        p.blocked, p.skill, p.measured = False, None, None
         if not n:                                    # the first plan found nothing: let the re-plan set the goal count
             p.n_goals = None
         fb.update(abandoned=set(), goal_tries={}, goal=None, tries=0, jobs=parse(obs.get("instruction") or ""))
         p._say(f"retry round {fb['rounds']}: re-survey and re-plan")
+        if left:
+            nudge(p, left[0]["part"])
         p.phase = "survey"; return
     fb["partial"] = True                             # out of time: carry what is left for partial credit
     goal = getattr(p, "fb_goal", None)
