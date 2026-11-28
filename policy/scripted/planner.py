@@ -57,11 +57,13 @@ class Want:
     count: int | str = 1            # 1, 2, 3 or "all"
     seat: str = "tray"              # tray | match | <seat id>
     on: str | None = None           # "washer": a bolt standing through the washer
+    pose: str | None = None         # "standing": a bolt upright on its head (in the tray)
     pos: int = 0                    # character position in the text (order)
 
     def __repr__(self) -> str:
         bits = [self.kind] + [f"{k}={v}" for k, v in (("size", self.size), ("select", self.select), ("count", self.count),
-                                                        ("seat", self.seat), ("on", self.on)) if v not in (None, 1)]
+                                                        ("seat", self.seat), ("on", self.on),
+                                                        ("pose", self.pose)) if v not in (None, 1)]
         return "Want(" + ", ".join(bits) + ")"
 
 
@@ -99,6 +101,12 @@ def _adj_select(adj: str | None) -> str | None:
     return None
 
 
+_NEG_RE = re.compile(r"\b(?:leave|leaving|not|except|without|ignore|ignoring|avoid|avoiding|don't|do not|never|"
+                     r"other than|apart from|instead of)\s+(?:(?:the|any|all|of|those|these|other|two|loose)\s+)*$")
+_STANDING_RE = re.compile(r"\b(?:upright|standing|stand(?:s|ing)?\b|on its head|head[- ]down|vertical(?:ly)?|"
+                          r"on end|head first)")
+
+
 def parse_instruction(text: str) -> list[Want]:
     """Wants in execution order. Never raises; returns [] when no part kind is named."""
     t = " " + (text or "").lower().replace("’", "'") + " "
@@ -109,6 +117,8 @@ def parse_instruction(text: str) -> list[Want]:
     skip: list[tuple[int, int]] = []          # "the bolt nearer the tray": that tray is not a seat
     for m in _PART_RE.finditer(t):
         kind = _KIND_WORDS[m.group("kind")]
+        if _NEG_RE.search(t[max(0, m.start() - 30): m.start()]):
+            continue                      # "leave the nuts", "not the washer", "without the clutter"
         det = (m.group("det") or "").strip().split()
         det = det[0] if det else ""
         plural = m.group("kind").endswith("s") and m.group("kind") not in ("parts",) or m.group("kind") == "parts"
@@ -172,6 +182,10 @@ def parse_instruction(text: str) -> list[Want]:
     for w in parts:
         if w.kind == "washer" and w.seat.startswith("match"):
             w.seat = WASHER_SEAT
+    if _STANDING_RE.search(t):
+        for w in parts:
+            if w.kind in ("bolt", "any") and w.seat == "tray":
+                w.pose = "standing"
     # order: text order, except "before X, Y" / "X after Y" swaps; washers go before bolts that stand on them
     parts = _ordered(t, parts)
     # merge duplicates ("the washer ... through the washer")
@@ -255,6 +269,8 @@ def kind_scores(d: dict) -> dict[str, float]:
         washer = 1.0
     elif 0.050 < D < 0.068 and abs(L - W) < 0.008:
         washer = 0.5
+    elif 0.020 < D <= 0.052 and abs(L - W) < 0.005 and hole > 0.2:
+        washer = 0.45                      # a small (M12-M20) washer: "both washers" / "every washer" may mean it
     nut = 0.0
     if bolt < 1.0 and washer < 1.0:
         if 0.036 <= D <= 0.080 and not (hole > 0.27 and D < 0.04):
@@ -432,12 +448,16 @@ def _resolve_seat(seat: str, d: dict, kind: str, ev: GoalEvidence | None, taken:
 
 
 def plan_goals(instruction: str, dets: list[dict], fixture_pose=None, goal_images=None, cams=None,
-               joint_pos=None, evidence: GoalEvidence | None = None) -> list[dict]:
+               joint_pos=None, evidence: GoalEvidence | None = None, done=()) -> list[dict]:
     """Ordered goals [{"part": det, "seat": seat_id, "kind": .., "size": .., "on": ..}].
 
     goal_images / cams: {camera: RGB array} of the goal and of the step-0 view (with the arm at home, `joint_pos`
     the step-0 joints) - or pass a prebuilt `evidence`. Only parts the instruction (or, failing that, the goal
-    picture) asks for are returned, so a decoy is never picked on purpose."""
+    picture) asks for are returned, so a decoy is never picked on purpose.
+
+    done: goals already placed this episode ({"kind", "seat"} dicts, e.g. earlier results of this function). Each
+    one uses up the want it satisfied (and its seat), so a re-plan after a placement never repeats a want with
+    whatever part is left - e.g. the bolt as "the nut" once the nut is in its pocket."""
     dets = _clean(dets or [], fixture_pose)
     ev = evidence
     if ev is None and goal_images is not None and cams is not None and joint_pos is not None:
@@ -448,9 +468,10 @@ def plan_goals(instruction: str, dets: list[dict], fixture_pose=None, goal_image
     wants = parse_instruction(instruction)
     goals: list[dict] = []
     used: set = set()
-    taken: set = set()
+    taken: set = {g["seat"] for g in done if g.get("seat") and g["seat"] != "tray"}
     if not wants:
-        return _from_evidence(dets, ev)
+        return _from_evidence(dets, ev, taken, len(done))
+    wants = _remaining(wants, list(done))
     named = {w.kind for w in wants}
     slots: list[list[dict]] = [[] for _ in wants]
     # pass 1: wants whose own kind has candidates; pass 2 (goal images only): the rest may take a moving part of
@@ -465,13 +486,42 @@ def plan_goals(instruction: str, dets: list[dict], fixture_pose=None, goal_image
     return goals
 
 
+def _remaining(wants: list[Want], done: list[dict]) -> list[Want]:
+    """The wants (or the rest of a multi-part want) not yet satisfied by the placed goals, in order."""
+    from dataclasses import replace
+    out = []
+    for w in wants:
+        if w.count == "all":                      # "every washer": keep going while parts of that kind remain
+            for g in [g for g in done if w.kind in ("any", g.get("kind"))]:
+                done.remove(g)
+            out.append(w)
+            continue
+        k = int(w.count)
+        for g in [g for g in done if w.kind in ("any", g.get("kind")) and _seat_ok(w, g.get("seat", ""))][:k]:
+            done.remove(g)
+            k -= 1
+        if k > 0:
+            out.append(replace(w, count=k) if k != w.count else w)
+    return out
+
+
+def _seat_ok(w: Want, seat: str) -> bool:
+    if w.seat == "tray" or seat == "tray":
+        return w.seat == seat
+    return not w.seat.startswith("match") and w.seat == seat or w.seat.startswith("match") and seat != "tray"
+
+
 def _plan_want(w: Want, dets, fixture_pose, ev, used: set, taken: set, fallback: bool, named: set) -> list[dict]:
     goals: list[dict] = []
     if True:
         n = {"all": 99}.get(w.count, w.count) if isinstance(w.count, str) else int(w.count)
         cands = _candidates(dets, w.kind, used)
-        if w.count == "all" and w.kind in ("nut", "washer", "bolt"):
-            cands = [d for d in cands if kind_scores(d)[w.kind] >= 1.0] or cands
+        if (w.count == "all" or (isinstance(w.count, int) and w.count > 1)) and w.kind in ("nut", "washer", "bolt"):
+            pool = [d for d in dets if id(d) not in used]
+            weak = [d for d in pool if kind_scores(d)[w.kind] >= 0.4]
+            strong = [d for d in pool if kind_scores(d)[w.kind] >= 1.0]
+            # "both washers": the second may be a small one; the goal picture (if any) confirms it moves
+            cands = weak if ev is not None else (strong if len(strong) >= n else weak)
             if w.kind != "bolt" and ev is not None and len(cands) > 1:
                 moving = [d for d in cands if (ev.part_change(d) or 0) > 0.15]
                 cands = moving or cands
@@ -480,6 +530,13 @@ def _plan_want(w: Want, dets, fixture_pose, ev, used: set, taken: set, fallback:
             cands = _by_evidence(cands, [d for d in dets if d not in others] if fallback else [], used, ev)
             if not cands:
                 return []         # nothing that the goal picture moves: placing a part that stays would risk a decoy
+        if ev is not None and w.seat.startswith("match") and w.kind in ("bolt", "nut") and len(cands) > n \
+                and w.size is None and w.select is None:
+            group = POCKETS if w.kind == "nut" else BORES
+            fits = [d for d in cands if seat_for(w.kind, size_of(d, w.kind)) in ev.filled(group)
+                    and seat_for(w.kind, size_of(d, w.kind)) not in taken]
+            if fits:
+                cands = fits
         chosen = _pick(cands, w, w.kind, fixture_pose, ev, n)
         if w.count != "all" and isinstance(w.count, int) and w.count > 1:
             chosen = chosen[: w.count]
@@ -492,6 +549,7 @@ def _plan_want(w: Want, dets, fixture_pose, ev, used: set, taken: set, fallback:
                 taken.add(seat)
             goals.append({"part": d, "seat": seat, "kind": kind,
                           "size": size_of(d, kind) if kind != "washer" else 33,
+                          **({"pose": w.pose} if w.pose else {}),
                           **({"on": "washer"} if w.on == "washer" and kind == "bolt" else {})})
     return goals
 
@@ -513,7 +571,7 @@ def _by_evidence(cands: list[dict], dets: list[dict], used: set, ev: GoalEvidenc
     return [d for d in dets if id(d) not in used and ch[id(d)] > MOVED and footprint(d) > 0.025]
 
 
-def _from_evidence(dets: list[dict], ev: GoalEvidence | None) -> list[dict]:
+def _from_evidence(dets: list[dict], ev: GoalEvidence | None, taken0=(), n_done: int = 0) -> list[dict]:
     """No part named: the parts whose spot changes go to the seats that change (by kind)."""
     if ev is None:
         return []
@@ -522,7 +580,7 @@ def _from_evidence(dets: list[dict], ev: GoalEvidence | None) -> list[dict]:
     moving = [(s, d) for s, d in moving if s > MOVED]
     tray = ev.seat_change.get("tray", 0) > 0.25
     holes, pockets = ev.filled(BORES), ev.filled(POCKETS)
-    out, taken = [], set()
+    out, taken = [], set(taken0)
     # nut-like parts to the changed pockets first, the rest to the changed holes (by size), else the tray
     for s, d in sorted(moving, key=lambda sd: -kind_scores(sd[1])["nut"]):
         kind = _kind_of(d)

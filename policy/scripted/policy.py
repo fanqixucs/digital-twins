@@ -43,6 +43,7 @@ HELD = (0.12, 0.92)    # proprio gripper after closing: ~0.07 = closed on nothin
 SETTLE_STEPS = 6       # let the arm (which lags its command ~1 step) reach the bottom before closing
 MAX_ATTEMPTS = 3
 CHUNK = 16
+MAX_GOALS = 4          # never more placements than this (a task has 1-2; "every washer" a few)
 LOOK_Z = 0.22          # gripperframe height for close-up size checks ("the smaller bolt")
 
 
@@ -178,8 +179,10 @@ class ScriptedTray(Policy):
         self.skill = None
         self.log: list[str] = []
         self.evidence = None       # planner.GoalEvidence from the step-0 vs goal images
-        self.n_goals = None        # goals planned at the first survey
-        self.placed = 0
+        self.n_goals = None        # placed + remaining goals at the latest survey
+        self.placed = 0            # bumped by the tray path and by the seat skills
+        self.goal = None           # the goal being worked on
+        self.done_goals: list = [] # {kind, seat} of the placed goals: the planner skips the wants they satisfied
 
     def load(self) -> None:
         geom.G()                       # read geometry.json once
@@ -399,15 +402,19 @@ class ScriptedTray(Policy):
                     self._say(f"survey: {len(dets)} parts, {len(bolts)} bolt candidates; measuring close up")
                     if self._next_look():
                         self.phase = "measure"; return
-            goals = planner.plan_goals(text, dets, self.fixture, evidence=self.evidence)
-            if self.n_goals is None:
-                self.n_goals = len(goals)
+            while self.goal is not None and self.placed > len(self.done_goals):   # a skill / the tray path placed it
+                self.done_goals.append({"kind": self.goal["kind"], "seat": self.goal["seat"]})
+            goals = planner.plan_goals(text, dets, self.fixture, evidence=self.evidence, done=self.done_goals)
+            if self.placed >= MAX_GOALS:
+                goals = []
+            self.n_goals = self.placed + len(goals) if goals or self.n_goals is None else self.n_goals
             self._say(f"plan ({self.placed}/{self.n_goals} placed): {planner.describe(goals)}")
-            if goals and self.placed < self.n_goals and goals[0]["seat"] != "tray":
+            if goals:
+                self.goal = goals[0]
+            if goals and goals[0]["seat"] != "tray":
                 self._plan_seat(goals[0], obs, joints, text, goals); return
-            if goals and self.placed < self.n_goals:
-                if self.todo is None:
-                    self.todo = ["planned"] * self.n_goals
+            if goals:
+                self.todo = ["planned"] * len(goals)
                 self.target = goals[0]["part"]
                 self._say(f"survey: {len(dets)} parts; target {self._fmt(self.target)} -> tray")
                 if not self._plan_pick(joints):
