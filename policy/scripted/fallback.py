@@ -1,0 +1,196 @@
+"""Partial-credit fallback: when no skill applies or a skill gave up, carry each part the instruction names to the
+seat that best matches it (tray, hole or hex pocket) and let go just above it.
+
+An unfinished repetition still pays for progress toward each goal's seat (score.py `doneness_point`), but a decoy in a
+seat zeroes the attempt. So the fallback only touches a part it can tie to a named part without guessing: the one
+detection of the named kind, or the clear winner for a size / "smaller" / "larger" / "nearer the X" qualifier.
+Anything ambiguous is left alone. Releases over the fixture happen above its top face, so a lying part ends up on or
+over its seat and never pushes a part into a seat it does not belong in.
+"""
+from __future__ import annotations
+
+import math
+import re
+
+import numpy as np
+
+from . import geom, ik, motion, perception
+
+FIXTURE_RELEASE_Z = 0.085   # gripperframe height over a hole / pocket: the held part's bottom ~1.5 cm over the fixture top
+MIN_STEPS_LEFT = 260        # a pick, carry and release needs ~200 steps; don't start one that can't finish
+MAX_TRIES = 2               # grasp attempts per named part
+SIZE_TOL = 0.2              # a named size matches a detection within 20 % of the part's footprint
+SEAT_TOL = 0.15             # an unnamed size: the measured footprint is within 15 % of the seat's part
+GAP = 0.15                  # "smaller" / "larger": the winner is at least 15 % apart from the runner-up
+NEAR_GAP = 0.02             # "nearer" / "farther": at least 2 cm apart
+LEAVE_NEAR = 0.10           # a part this close to its seat was brought there by a skill: re-grasping it risks the progress
+
+# Footprint seen from above (perception "length"): bolt head + shank, nut across corners, washer outer diameter (m).
+LENGTH = {"bolt": {16: 0.060, 24: 0.085, 30: 0.119},
+          "nut": {12: 0.021, 16: 0.027, 20: 0.034, 24: 0.042, 30: 0.053, 36: 0.064},
+          "washer": {12: 0.024, 16: 0.030, 20: 0.037, 33: 0.060}}
+_KIND = re.compile(r"\b(washers?|nuts?|bolts?|screws?)\b")
+_DEST = (("tray", "tray"), ("hole", "hole"), ("bore", "hole"), ("opening", "hole"),
+         ("pocket", "pocket"), ("recess", "pocket"), ("socket", "pocket"), ("hex", "pocket"))
+_LANDMARK = re.compile(r"\b(nearer|nearest|closer|closest|farther|further|farthest|furthest) (to )?the (tray|fixture)\b")
+_NOT = re.compile(r"\b(not|leave|except|without|don't|do not|avoid)\b")
+
+
+def parse(text: str) -> list[dict]:
+    """The parts the instruction asks to move, in order: kind, size (M number), qualifier and destination."""
+    text = (text or "").lower()
+    landmarks = [(m.start(), m.end(), m.group(1), m.group(3)) for m in _LANDMARK.finditer(text)]
+    plain = _LANDMARK.sub(lambda m: " " * len(m.group(0)), text)           # a landmark is not a destination
+    dests = sorted((m.start(), d) for w, d in _DEST for m in re.finditer(rf"\b{w}", plain))
+    mentions = list(_KIND.finditer(text))
+    jobs = []
+    for i, m in enumerate(mentions):
+        kind = {"washer": "washer", "nut": "nut", "bolt": "bolt", "screw": "bolt"}[m.group(1).rstrip("s")]
+        lo = mentions[i - 1].end() if i else 0
+        hi = mentions[i + 1].start() if i + 1 < len(mentions) else len(text)
+        before, after = text[max(lo, m.start() - 40):m.start()], text[m.end():min(hi, m.end() + 30)]
+        if _NOT.search(before[-20:]):
+            continue
+        size = re.search(r"\bm(\d{2})\b", before[-12:] + " " + after[:8])
+        qual = None
+        if re.search(r"\b(smaller|smallest|shorter|shortest|small)\b", before):
+            qual = "small"
+        elif re.search(r"\b(larger|largest|longer|longest|bigger|biggest|large)\b", before):
+            qual = "large"
+        for s, e, word, mark in landmarks:
+            if m.end() <= s <= m.end() + 3:
+                qual = ("near:" if word.startswith(("near", "clos")) else "far:") + mark
+        dest = next((d for p, d in dests if p > m.start()), None) or next((d for p, d in reversed(dests) if p < m.start()), None)
+        job = {"kind": kind, "size": int(size.group(1)) if size else None, "qual": qual, "dest": dest}
+        if job not in jobs:
+            jobs.append(job)
+    return jobs
+
+
+def _pool(dets, kind):
+    from .policy import _is_bolt, _is_nut, _is_ring
+    test = {"bolt": _is_bolt, "nut": _is_nut, "washer": _is_ring}[kind]
+    others = [t for k, t in (("bolt", _is_bolt), ("nut", _is_nut), ("washer", _is_ring)) if k != kind]
+    return [d for d in dets if test(d) and not any(t(d) for t in others)]
+
+
+def pick(dets, job, anchors) -> dict | None:
+    """The detection that is unambiguously the named part, or None."""
+    pool = _pool(dets, job["kind"])
+    if job["size"] is not None:
+        want = LENGTH[job["kind"]].get(job["size"])
+        if want is None:
+            return None
+        pool = [d for d in pool if abs(d["length"] - want) <= SIZE_TOL * want]
+        if job["qual"] is None:
+            return pool[0] if len(pool) == 1 else None
+    q = job["qual"]
+    if q is None:
+        return pool[0] if len(pool) == 1 else None
+    if len(pool) < 2:                     # "the smaller bolt" with one bolt in view: the other may be hidden
+        return None
+    if q in ("small", "large"):
+        ranked = sorted(pool, key=lambda d: d["length"], reverse=q == "large")
+        a, b = ranked[0]["length"], ranked[1]["length"]
+        return ranked[0] if abs(a - b) >= GAP * max(a, b) else None
+    where = anchors.get(q.split(":")[1])
+    if where is None:
+        return None
+    ranked = sorted(pool, key=lambda d: math.hypot(d["xy"][0] - where[0], d["xy"][1] - where[1]), reverse=q.startswith("far"))
+    da, db = (math.hypot(d["xy"][0] - where[0], d["xy"][1] - where[1]) for d in ranked[:2])
+    return ranked[0] if abs(da - db) >= NEAR_GAP else None
+
+
+def seat_for(job, det) -> str:
+    """The seat id the named part belongs in: the tray, or the hole / pocket for its named or measured size. When the
+    measured footprint is no clear match (an on-edge or half-hidden part), the seat kind: the middle of those seats,
+    which is progress toward whichever one is right."""
+    dest = job["dest"] or {"bolt": "hole", "nut": "pocket", "washer": "tray"}[job["kind"]]
+    if dest == "tray":
+        return "tray"
+    seats = geom.G()["seats_in_fixture_frame"]
+    kind = "hole_vertical" if dest == "hole" else "hex_pocket"
+    by_size = {int(re.sub(r"\D", "", s)): s for s, v in seats.items() if v["kind"] == kind}
+    if job["size"] is not None:
+        return by_size[min(by_size, key=lambda n: abs(n - job["size"]))]
+    table = LENGTH[job["kind"]]
+    size = min((n for n in by_size if n in table), key=lambda n: abs(table[n] - det["length"]))
+    return by_size[size] if abs(det["length"] - table[size]) <= SEAT_TOL * table[size] else kind
+
+
+def seat_xy(fixture, seat: str):
+    fx, fy, fyaw = fixture
+    seats = geom.G()["seats_in_fixture_frame"]
+    pts = [v["local_xy"] for s, v in seats.items() if s == seat or v["kind"] == seat]
+    lx, ly = np.mean(pts, axis=0)
+    c, s = math.cos(fyaw), math.sin(fyaw)
+    return fx + c * lx - s * ly, fy + s * lx + c * ly
+
+
+# ---------------------------------------------------------------- the phases, driven by policy.ScriptedTray
+def engage(p, obs, joints) -> None:
+    """Called at the survey pose when no skill applies or a skill gave up: start carrying the next named part."""
+    from .policy import _rgb
+    fb = getattr(p, "fb", None)
+    if fb is None:
+        fb = p.fb = {"jobs": parse(obs.get("instruction") or ""), "tries": 0}
+        p._say(f"fallback: named parts {fb['jobs']}")
+    if p.fixture is None or int(obs.get("step") or 0) > 1200 - MIN_STEPS_LEFT:
+        p.phase = "done"; return
+    dets = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints)
+    anchors = {"tray": seat_xy(p.fixture, "tray"), "fixture": p.fixture[:2]}
+    while fb["jobs"]:
+        job = fb["jobs"][0]
+        det = pick(dets, job, anchors)
+        if det is not None and fb["tries"] < MAX_TRIES:
+            seat = seat_for(job, det)
+            p.target, fb["seat"] = det, seat
+            if math.dist(det["xy"], seat_xy(p.fixture, seat)) < LEAVE_NEAR:
+                p._say(f"fallback: {job['kind']} at {np.round(det['xy'], 3).tolist()} is already by {seat}; leaving it")
+            elif p._plan_pick(joints):
+                fb["tries"] += 1
+                p._say(f"fallback: {job['kind']} at {np.round(det['xy'], 3).tolist()} size {det['length']:.3f}x{det['width']:.3f} "
+                       f"-> {fb['seat']} (try {fb['tries']})")
+                p.phase = "fb_check"; return
+        else:
+            p._say(f"fallback: skip {job} ({'ambiguous / not seen' if det is None else 'no plan'})")
+        fb["jobs"].pop(0); fb["tries"] = 0
+    p.phase = "done"
+
+
+def _place(p) -> bool:
+    from .policy import CARRY_Z, RELEASE_Z, OPEN_STEPS, _near, _tool_yaw
+    seat = p.fb["seat"]
+    x, y = seat_xy(p.fixture, seat)
+    yaw = _near(p.fixture[2], _tool_yaw(p._last_q())) if seat == "tray" else _tool_yaw(p._last_q())
+    R = ik.rot_topdown(yaw)
+    up = motion.cart_path(p._last_q(), list(geom.gripperframe(p._last_q())[:2, 3]) + [CARRY_Z], p.grasp_R)
+    over = up and motion.move_to(up[-1], [x, y, CARRY_Z], R)
+    down = over and motion.cart_path(over[-1], [x, y, RELEASE_Z if seat == "tray" else FIXTURE_RELEASE_Z], R)
+    if not down:
+        return False
+    p._push(up, 0.0); p._push(over, 0.0); p._push(down, 0.0); p._hold(OPEN_STEPS, 1.0)
+    back = motion.cart_path(p._last_q(), [x, y, CARRY_Z], R)
+    if back:
+        p._push(back, 1.0)
+    p._push(motion.joint_path(p._last_q(), perception.SURVEY_Q), 1.0); p._hold(6, 1.0)
+    return True
+
+
+def step(p, obs, joints) -> None:
+    """The fallback's own phases: fb_check (did the grasp hold?) and fb_survey (back at the survey pose: next part)."""
+    from .policy import HELD
+    grip = float(obs["proprio"]["gripper"])
+    if p.phase == "fb_check":
+        if HELD[0] < grip < HELD[1] and _place(p):
+            p._say(f"fallback: holding (gripper {grip:.2f}); releasing over {p.fb['seat']}")
+            p.fb["jobs"].pop(0); p.fb["tries"] = 0
+        else:
+            p._say(f"fallback: grasp missed (gripper {grip:.2f})")
+            p.blocked = grip >= HELD[1]
+            p._push(motion.joint_path(p._last_q(), perception.SURVEY_Q), 1.0); p._hold(6, 1.0)
+        p.phase = "fb_survey"
+    elif p.phase == "fb_survey":
+        if np.abs(joints - np.asarray(perception.SURVEY_Q)).max() > 0.01:
+            p._hold(4); return
+        engage(p, obs, joints)

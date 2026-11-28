@@ -21,7 +21,7 @@ from PIL import Image
 
 from rc_sdk.policy import Policy
 
-from . import geom, ik, motion, perception
+from . import fallback, geom, ik, motion, perception
 
 try:
     from twin import EMPTY_GRIPPER, plan_in_twin
@@ -146,6 +146,7 @@ class ScriptedTray(Policy):
         self.segments = []
         self.memo = None
         self.log: list[str] = []
+        self.fb = None                 # fallback.py state
 
     def load(self) -> None:
         geom.G()                       # read geometry.json once
@@ -249,16 +250,15 @@ class ScriptedTray(Policy):
         parts = fixture_parts(dets)
         self._say(f"fixture task: {len(dets)} parts -> {[(p['kind'], [round(v, 3) for v in p['xy']], p['state']) for p in parts] if parts else None}")
         if not parts:
-            self.phase = "done"; return
+            fallback.engage(self, obs, joints); return
         t0 = time.time()
         plan = plan_in_twin("bolt_and_nut_to_fixture", self.fixture, parts, [float(v) for v in self.cmd], float(obs["proprio"]["gripper"]))
         self._say(f"twin plan: {None if plan is None else len(plan)} steps in {time.time() - t0:.1f}s")
         self.attempts += 1
         if not plan:
-            self.phase = "done" if self.attempts >= 2 else "survey"
-            if self.phase == "survey":
-                self._hold(4)
-            return
+            if self.attempts >= 2:
+                fallback.engage(self, obs, joints); return
+            self.phase = "survey"; self._hold(4); return
         # absolute targets; cut after every close block so the live gripper can be checked before lifting
         q = self.cmd.copy(); seg = []; self.segments = []
         prev_g, zeros = 1.0, 0
@@ -297,7 +297,7 @@ class ScriptedTray(Policy):
             if "tray" not in text.replace("nearer the tray", ""):
                 if plan_in_twin is not None and ("hole" in text or "pocket" in text):
                     self._plan_fixture(obs, joints); return
-                self._say(f"not a tray task ({text[:60]!r}); holding still"); self.phase = "done"; return
+                self._say(f"not a tray task ({text[:60]!r}); holding still"); fallback.engage(self, obs, joints); return
             if self.todo is None:
                 self.todo = _kinds(text)
             if not self.todo:
@@ -306,7 +306,7 @@ class ScriptedTray(Policy):
             self.target = choose_target(dets, text, self.todo[0], self._tray_xy())
             self._say(f"survey: {len(dets)} parts; target {None if self.target is None else {k: (round(v, 3) if isinstance(v, float) else v) for k, v in self.target.items() if k in ('xy', 'length', 'width', 'hole')}}")
             if self.target is None or not self._plan_pick(joints):
-                self._say("no target / no plan; holding"); self.phase = "done"; return
+                self._say("no target / no plan"); fallback.engage(self, obs, joints); return
             self.attempts += 1
             self.phase = "check"
         elif self.phase == "check":
@@ -330,11 +330,13 @@ class ScriptedTray(Policy):
                 self._say(f"twin grasp empty (gripper {grip:.2f}); re-planning")
                 self.segments = []
                 self._push(motion.joint_path(self._last_q(), perception.SURVEY_Q), 1.0); self._hold(6, 1.0)
-                self.phase = "survey" if self.attempts < 2 else "done"
+                self.phase = "survey" if self.attempts < 2 else "fb_survey"
             elif self.segments:
                 self._next_segment()
-            else:
-                self.phase = "done"
+            else:   # the plan ran out without the task completing
+                self._push(motion.joint_path(self._last_q(), perception.SURVEY_Q), 1.0); self.phase = "fb_survey"
+        elif self.phase.startswith("fb_"):
+            fallback.step(self, obs, joints)
         else:
             self._hold(CHUNK)
 
