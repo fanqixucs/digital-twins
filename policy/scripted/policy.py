@@ -21,8 +21,9 @@ from PIL import Image
 
 from rc_sdk.policy import Policy
 
-from . import geom, ik, motion, perception, planner, skill_hole, skill_pocket
-from . import goal_copy, perception_wide, skill_place_pose  # goal-copy / whole-table hook (emilija/goal-copy)
+from . import fallback, geom, ik, motion, perception, planner, skill_hole, skill_pocket, skill_washer
+from . import vlm_planner  # VLM goal planner hook: a no-op without /weights + GPU
+from . import goal_copy, perception_wide  # goal-copy / whole-table hook (emilija/goal-copy)
 
 try:
     from twin import EMPTY_GRIPPER, plan_in_twin
@@ -39,16 +40,17 @@ GRASP_Z_WASHER = -0.054  # a 5 mm washer needs the pads lower (engine test: hold
 GRASP_Z_HIGH = -0.010  # retry height when the fingers were blocked (standing bolt: grasp near its top)
 CARRY_Z = 0.15         # transfers well above the fixture top (-0.072)
 RELEASE_Z = 0.02       # over the tray
-CLOSE_STEPS, OPEN_STEPS = 14, 10
+CLOSE_STEPS, OPEN_STEPS = 10, 6
 HELD = (0.12, 0.92)    # proprio gripper after closing: ~0.07 = closed on nothing, 1.0 = never closed
-SETTLE_STEPS = 6       # let the arm (which lags its command ~1 step) reach the bottom before closing
+SETTLE_STEPS = 3       # let the arm (which lags its command ~1 step) reach the bottom before closing
 MAX_ATTEMPTS = 3
 CHUNK = 16
 MAX_GOALS = 4          # never more placements than this (a task has 1-2; "every washer" a few)
 LOOK_Z = 0.22          # gripperframe height for close-up size checks ("the smaller bolt")
 WIDE_LOOKS = 3         # goal-copy hook: wide looks (perception_wide.extra_views) per episode
 GOAL_COPY = True       # goal-copy hook: goal_copy.goal_targets when the planner finds nothing
-VERIFY_LOOKS = 2       # goal-copy hook: after the plan runs out, look from home, re-plan what still differs
+VERIFY_LOOKS = 0       # goal-copy hook: verify looks from home after the plan runs out. Off: fallback.py's review
+                       # owns "done" (seat check + retry rounds); set 1-2 to run ours after its final round
 VERIFY_BEFORE_STEP = 880   # only while this many of the 1200 steps are not yet used
 
 
@@ -183,6 +185,7 @@ class ScriptedTray(Policy):
         self.measured = None
         self.memo = None
         self.skill = None
+        self.fb = self.fb_goal = None  # fallback.py state; the planner goal a skill is working on
         self.log: list[str] = []
         self.evidence = None       # planner.GoalEvidence from the step-0 vs goal images
         self.n_goals = None        # placed + remaining goals at the latest survey
@@ -191,6 +194,8 @@ class ScriptedTray(Policy):
         self.done_goals: list = [] # {kind, seat} of the placed goals: the planner skips the wants they satisfied
         self.track: list = []      # xy of parts planned so far (nudged parts keep counting as goal parts)
         self.missed: list = []     # xy of missed grasps: an unordered multi-part plan tries the other part first
+        self.vlm_ctx = None        # VLM hook: (step-0 views, goal views, step-0 joints)
+        self.vlm_plan = None       # VLM hook: goals chosen at the first survey (False: the rule plan was kept)
         # >>> goal-copy / whole-table hook
         self.wide_left = WIDE_LOOKS  # extra wrist views past the survey's blind spots, per episode
         self.wide_views = None       # [(dets, q)] being collected; the survey's first
@@ -207,6 +212,10 @@ class ScriptedTray(Policy):
     def load(self) -> None:
         geom.G()                       # read geometry.json once
         perception._robot_mask()
+        try:                           # VLM goal planner hook (vlm_planner.py): loads Qwen only if /weights + GPU
+            vlm_planner.load(self._say)
+        except Exception as exc:  # pragma: no cover
+            self._say(f"vlm planner load error: {exc!r}")
 
     # ---------------------------------------------------------------- helpers
     def _say(self, msg: str) -> None:
@@ -244,6 +253,29 @@ class ScriptedTray(Policy):
         return {"type": "action_chunk", "actions": actions}
 
     # ---------------------------------------------------------------- phases
+    # ---------------------------------------------------------------- VLM goal planner hook (vlm_planner.py)
+    def _vlm_goals(self, obs, text, dets, goals):
+        """At the first survey ask Qwen for the plan and keep it if vlm_planner.choose() prefers it (rule plan empty
+        or contradicting the goal picture); later surveys re-attach the remaining VLM goals to fresh detections.
+        Returns the rule goals unchanged when Qwen is not loaded or fails."""
+        if not vlm_planner.ready():
+            return goals
+        try:
+            if self.vlm_plan is None and self.n_goals is None and self.vlm_ctx is not None:
+                cams, goal, j0 = self.vlm_ctx
+                clean = planner._clean(dets, self.fixture)
+                vg = vlm_planner.plan(obs.get("instruction") or text, clean, self.fixture, cams, goal, j0,
+                                      survey=_rgb(obs["images"]["wrist"]), log=self._say,
+                                      evidence=self.evidence)
+                chosen, src = vlm_planner.choose(goals, vg, self.evidence, vlm_planner.MODE)
+                self.vlm_plan = list(chosen) if src == "vlm" else False
+                self._say(f"vlm hook: using the {src} plan: {planner.describe(chosen)}")
+            if self.vlm_plan:
+                return vlm_planner.rematch(self.vlm_plan[self.placed:], planner._clean(dets, self.fixture))
+        except Exception as exc:  # never break the episode
+            self._say(f"vlm hook error: {exc!r}"); self.vlm_plan = False
+        return goals
+
     def _plan_pick(self, joints) -> bool:
         t = self.target
         yaw0 = _tool_yaw(self._last_q())
@@ -370,29 +402,24 @@ class ScriptedTray(Policy):
         return None if t is None else {k: (round(v, 3) if isinstance(v, float) else v) for k, v in t.items() if k in ('xy', 'length', 'width', 'hole')}
 
     # seat name -> skill(policy, goal, obs, joints); teammates register hole / pocket skills here
-    SEAT_SKILLS: dict = {**skill_pocket.SEAT_SKILLS, **{b: skill_hole.run for b in ("bore_m16", "bore_m24", "bore_m30")}}
+    SEAT_SKILLS: dict = skill_washer.register({**skill_pocket.SEAT_SKILLS, **{b: skill_hole.run for b in ("bore_m16", "bore_m24", "bore_m30")}})
 
     TWIN_GOALS = {("bolt", "bore_m16"), ("nut", "hex_m30")}   # what the twin's fixture plan does (public task 2)
 
     def _plan_seat(self, goal, obs, joints, text, goals=()) -> None:
         """A hole / pocket goal: a registered skill for the seat, else the twin's fixture path - only when the plan is
         the public fixture task's (the twin always inserts the shorter bolt and the M30 nut: elsewhere a decoy)."""
+        if (goal := fallback.next_goal(self, goal, goals)) is None:
+            return
         skill = self.SEAT_SKILLS.get(goal["seat"])
-        # >>> goal-copy hook: a washer over a bore (until a washer skill registers WASHER_SKILLS) and seats with no
-        # skill take the generic place-at-pose
-        if (goal.get("kind") == "washer" and goal["seat"].startswith("bore") and not getattr(self, "WASHER_SKILLS", None)) \
-                or (skill is None and goal.get("kind") in ("washer", "nut")):
-            if skill_place_pose.run(self, goal, obs, joints):
-                return
-            self._say(f"place-pose declined {goal['seat']}")
-        # <<< goal-copy hook
+        self.fb_goal = goal
         if skill is not None:
             if skill(self, goal, obs, joints) is not False:
                 return
             self._say(f"{goal['seat']} skill declined")
         if plan_in_twin is not None and {(g["kind"], g["seat"]) for g in goals} <= self.TWIN_GOALS:
             self._plan_fixture(obs, joints); return
-        self._say(f"no skill for {goal['seat']}; holding still"); self.phase = "done"
+        self._say(f"no skill for {goal['seat']}"); fallback.engage(self, obs, joints, goal)
 
     def _plan_fixture(self, obs, joints) -> None:
         dets = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints)
@@ -560,6 +587,8 @@ class ScriptedTray(Policy):
             self.refused = False
             if self._recover():
                 return
+        if self.phase == "done":            # finished or gave up: fallback.py checks the seats and retries
+            fallback.on_done(self, obs, joints)
         if self.phase == "start":
             t0 = time.time()
             (x, y, yaw), score = perception.fit_fixture(_rgb(obs["images"]["wrist"]), joints)
@@ -569,6 +598,7 @@ class ScriptedTray(Policy):
                 cams = {k: _rgb(v) for k, v in (obs.get("images") or {}).items()}
                 goal = {k: _rgb(v) for k, v in (obs.get("goal") or {}).items()}
                 if goal:
+                    self.vlm_ctx = (cams, goal, joints.copy())      # VLM hook
                     self.evidence = planner.GoalEvidence.from_images(cams, goal, joints, self.fixture)
                     self.images0, self.goal_images, self.evidence0 = cams, goal, self.evidence   # goal-copy hook
                     self._say("goal seats changed: " + str({k: round(v, 2) for k, v in self.evidence.seat_change.items() if v > 0.1}))
@@ -583,6 +613,7 @@ class ScriptedTray(Policy):
             else:
                 if np.abs(joints - np.asarray(perception.SURVEY_Q)).max() > 0.01:
                     self._hold(4); return
+                fallback.watch(self, obs)
                 dets = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints)
                 bolts = [d for d in dets if d["hole"] <= 0.05 and d["length"] > 0.025]
                 if len(bolts) > 1 and any(w in text + " " for w in SIZE_WORDS):
@@ -593,13 +624,21 @@ class ScriptedTray(Policy):
                         self.phase = "measure"; return
             while self.goal is not None and self.placed > len(self.done_goals):   # a skill / the tray path placed it
                 self.done_goals.append({"kind": self.goal["kind"], "seat": self.goal["seat"]})
-            goals = planner.plan_goals(text, dets, self.fixture, evidence=self.evidence, done=self.done_goals,
-                                       track=self.track)
-            # >>> goal-copy / whole-table hook
+            try:   # a planner crash must not end the episode: no goals -> the VLM / fallback / retry loop takes over
+                goals = planner.plan_goals(text, dets, self.fixture, evidence=self.evidence, done=self.done_goals,
+                                           track=self.track)
+            except Exception as exc:
+                self._say(f"planner error {exc!r}; no goals"); goals = []
+            # >>> goal-copy / whole-table hook: look past the survey's blind spots when the goal picture is not explained
             if self._wide_look(dets, joints, goals):
                 return
-            goals = self._goal_copy(goals, dets)
             # <<< goal-copy / whole-table hook
+            goals = self._vlm_goals(obs, text, dets, goals)            # VLM hook (no-op when Qwen is not loaded)
+            try:
+                goals = skill_washer.restack(text, goals, dets)
+            except Exception as exc:
+                self._say(f"restack error {exc!r}")
+            goals = self._goal_copy(goals, dets)                       # goal-copy hook: the planner found nothing
             if self.placed >= MAX_GOALS:
                 goals = []
             self.track = [g["part"]["xy"] for g in goals] + self.track[:6]
@@ -627,7 +666,7 @@ class ScriptedTray(Policy):
             if "tray" not in text.replace("nearer the tray", ""):
                 if plan_in_twin is not None and ("hole" in text or "pocket" in text):
                     self._plan_fixture(obs, joints); return
-                self._say(f"not a tray task ({text[:60]!r}); holding still"); self.phase = "done"; return
+                self._say(f"not a tray task ({text[:60]!r})"); fallback.engage(self, obs, joints); return
             if self.todo is None or "planned" in self.todo:
                 self.todo = _kinds(text)[: len(self.todo)] if self.todo else _kinds(text)
             if not self.todo:
@@ -677,6 +716,8 @@ class ScriptedTray(Policy):
                 self.skill.step(obs, joints, grip)
             else:                               # pocket skill: a function(policy, obs, joints)
                 self.skill(self, obs, joints)
+        elif self.phase.startswith("fb_"):
+            fallback.step(self, obs, joints)
         elif self.phase == "twin":
             if self.gripper < 0.5 and grip <= EMPTY_GRIPPER:        # closed on nothing: re-perceive and re-plan
                 self._say(f"twin grasp empty (gripper {grip:.2f}); re-planning")

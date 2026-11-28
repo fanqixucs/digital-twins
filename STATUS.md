@@ -1,10 +1,13 @@
-# Status (Sat 28 Nov, 22:20)
+# Status (Sat 28 Nov, 23:00)
 
 ## Where we are
-- **Best leaderboard score: 26.82** (run #142, Sat 20:31): `bolt_to_tray` 101.24 (4/4), `bolt_and_nut_to_fixture` 25.08, hidden 0 / 3.69 / 0 / 55.16.
-- Run #14x (submitted 21:45, `90ad82b`: hole v3 + pocket v2 + planner v2) is scoring. Next candidate adds washer skills, speed-up, retries.
-- **Main track: the camera-based scripted policy** (`policy/scripted/`): cameras → planner → per-seat skills (tray, holes, hex pockets, washers). `manifest.json` → `policy.scripted.policy:ScriptedTray`.
-- **The gap:** hidden tasks are 75% of the score; hidden 1 and 3 have scored 0 in every run.
+- **Best leaderboard score: 26.82** (run #142). Run #158 (`90ad82b`): 26.79. Hidden scores were identical in both (0 / 3.69 / 0 / ~55).
+- **On `main` now (23:00):** everything below plus **Qwen3-VL-8B as a backup planner**. Qwen is used when our planner finds no goal or contradicts the goal images; that gets 124/162 exact plans vs 112/162 on our labelled scenes, and is strong on bolt-through-washer and washer-on-bolt. Weights: `digital-twins-rc/scripted` @ `bf74843` (`qwen3-vl-8b-instruct/`, Apache-2.0). GPU smoke test: load ~18 s, worst /act ~11 s per episode (budget 90 s).
+  - Also new: swapped-size bolts (M24 → bore_m30, 0/8 → 6/8 locally), hole/pocket retry variants, a retry bookkeeping fix.
+  - Earlier tonight: washer skills, speed-up, "never give up" retries, swapped-size nuts, planner crash guard.
+- **Submitting needs the new model revision** `bf7484353490a134b9880838c606f4a98070e3ea` (the old `6ca52ec` has no Qwen weights; with it the policy runs without Qwen).
+- **Main track:** camera-based scripted policy (`policy/scripted/`): cameras → planner (+ Qwen backup) → per-seat skills (tray, holes, hex pockets, washers). `manifest.json` → `policy.scripted.policy:ScriptedTray`.
+- **The gap:** hidden 1 and 3 score 0 in every run. In progress: full-table detection (our survey camera can't see the table near the robot), "copy the goal picture" closed loop, planner wording fixes.
 
 ## Plan: tonight → Sun morning (submissions close Sun 12:30)
 **Tonight**

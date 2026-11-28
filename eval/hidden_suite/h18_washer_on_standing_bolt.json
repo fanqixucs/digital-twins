@@ -1,0 +1,113 @@
+{
+ "task_id": "h18_washer_on_standing_bolt",
+ "kind": "tabletop",
+ "visibility": "hidden",
+ "wire_id": "1",
+ "description": "A bolt stands on its head; drop the washer over its shank onto the head (washer goal on the bolt, no seat). M33 on M30x100, M20 on M16x50.",
+ "instructions": [
+  "Drop the washer onto the standing bolt.",
+  "Put the washer on the bolt.",
+  "Slide the washer over the standing bolt.",
+  "Place the washer over the bolt so it rests on the head."
+ ],
+ "variants": [
+  {
+   "parts": [
+    {
+     "id": "washer",
+     "part": "washer_m33",
+     "spawn": {
+      "xy": [
+       0.5,
+       -0.2
+      ],
+      "jitter": [
+       0.05,
+       0.04
+      ],
+      "yaw_deg": 0,
+      "yaw_jitter_deg": 180
+     }
+    },
+    {
+     "id": "bolt",
+     "part": "bolt_m30x100",
+     "spawn": {
+      "xy": [
+       0.76,
+       -0.36
+      ],
+      "jitter": [
+       0.04,
+       0.04
+      ],
+      "yaw_deg": 0,
+      "yaw_jitter_deg": 180,
+      "pose": {
+       "standing": 1
+      }
+     }
+    }
+   ],
+   "goals": [
+    {
+     "part": "washer",
+     "on": "bolt"
+    }
+   ]
+  },
+  {
+   "parts": [
+    {
+     "id": "washer",
+     "part": "washer_m20",
+     "spawn": {
+      "xy": [
+       0.5,
+       -0.2
+      ],
+      "jitter": [
+       0.05,
+       0.04
+      ],
+      "yaw_deg": 0,
+      "yaw_jitter_deg": 180
+     }
+    },
+    {
+     "id": "bolt",
+     "part": "bolt_m16x50",
+     "spawn": {
+      "xy": [
+       0.76,
+       -0.36
+      ],
+      "jitter": [
+       0.04,
+       0.04
+      ],
+      "yaw_deg": 0,
+      "yaw_jitter_deg": 180,
+      "pose": {
+       "standing": 1
+      }
+     }
+    }
+   ],
+   "goals": [
+    {
+     "part": "washer",
+     "on": "bolt"
+    }
+   ]
+  }
+ ],
+ "clutter": [
+  {
+   "part": "nut_m12"
+  },
+  {
+   "part": "nut_m16"
+  }
+ ]
+}
