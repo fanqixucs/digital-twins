@@ -29,7 +29,7 @@ from pathlib import Path
 import modal
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parent
+REPO = HERE.parents[1]
 PACK = Path(os.environ.get("RC_PACK", REPO.parent / "contestant-pack")).resolve()
 VOL_PATH = "/vol"
 LEROBOT_VERSION = "0.7.0"

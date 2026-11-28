@@ -19,7 +19,7 @@ What it trains:
     model    lerobot/smolvla_base, with LeRobot 0.7.0 (the same version as the judging image)
     action   7 numbers: the NEXT ABSOLUTE joint angles (6) + the gripper command, as the dataset stores them.
              Our policy wrapper turns them into joint deltas at inference (target minus current target, clipped
-             to 0.05 rad), so the dataset doesn't need converting first.
+             to 0.05 rad), so the dataset doesn't need converting first. Each chunk starts from measured joints.
 
 Checkpoints land on the Modal Volume "reality-check" under train/<tag>/checkpoints/<step>/pretrained_model.
 """
