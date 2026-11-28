@@ -21,7 +21,7 @@ from PIL import Image
 
 from rc_sdk.policy import Policy
 
-from . import geom, ik, motion, perception, planner
+from . import geom, ik, motion, perception, planner, skill_pocket
 
 try:
     from twin import EMPTY_GRIPPER, plan_in_twin
@@ -175,6 +175,7 @@ class ScriptedTray(Policy):
         self.cands = []
         self.measured = None
         self.memo = None
+        self.skill = None
         self.log: list[str] = []
         self.evidence = None       # planner.GoalEvidence from the step-0 vs goal images
         self.n_goals = None        # goals planned at the first survey
@@ -306,7 +307,7 @@ class ScriptedTray(Policy):
         return None if t is None else {k: (round(v, 3) if isinstance(v, float) else v) for k, v in t.items() if k in ('xy', 'length', 'width', 'hole')}
 
     # seat name -> skill(policy, goal, obs, joints); teammates register hole / pocket skills here
-    SEAT_SKILLS: dict = {}
+    SEAT_SKILLS: dict = {**skill_pocket.SEAT_SKILLS}
 
     TWIN_GOALS = {("bolt", "bore_m16"), ("nut", "hex_m30")}   # what the twin's fixture plan does (public task 2)
 
@@ -456,6 +457,8 @@ class ScriptedTray(Policy):
                 self.blocked = grip >= HELD[1]
                 self._push(motion.joint_path(self._last_q(), perception.SURVEY_Q), 1.0); self._hold(6, 1.0)
                 self.phase = "survey" if self.attempts < MAX_ATTEMPTS else "done"
+        elif self.phase == "skill":
+            self.skill(self, obs, joints)
         elif self.phase == "twin":
             if self.gripper < 0.5 and grip <= EMPTY_GRIPPER:        # closed on nothing: re-perceive and re-plan
                 self._say(f"twin grasp empty (gripper {grip:.2f}); re-planning")
