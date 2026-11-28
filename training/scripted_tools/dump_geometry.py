@@ -3,9 +3,12 @@ tool0 -> gripperframe / wrist camera offsets, and every seat relative to the fix
 import json, math, sys
 import numpy as np
 sys.path.insert(0, sys.argv[1])
-import mujoco
-from rc_engine.tasks import make_env
-from rc_engine.embodiment import ARM_JOINTS, HOME_Q, GRIPPERFRAME, WRIST_CAMERA
+try:
+    import mujoco
+    from rc_engine.tasks import make_env
+    from rc_engine.embodiment import ARM_JOINTS, HOME_Q, GRIPPERFRAME, WRIST_CAMERA
+except ImportError as exc:
+    raise SystemExit(f"This tool requires MuJoCo and the contestant-pack engine: {exc}") from exc
 env = make_env("bolt_to_tray"); env.reset(0, options={"profile": "public"})
 m, d = env.model, env.data
 mujoco.mj_forward(m, d)

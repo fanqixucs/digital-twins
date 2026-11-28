@@ -19,15 +19,14 @@ pockets. It runs from 3 cameras, a goal image and a plain-language instruction. 
 hidden (**75% of the score**), so the policy must generalise. The top 3 teams then run on the real arm.
 
 ## The source of truth
-**The official contestant pack.** It comes in two versions:
-- **`reality-check-contestant-pack.zip`** (attached by Emilija; downloaded Sat 28 Nov 12:34, `PUBLISHED_FROM` f864e36).
-  **This is the newest; use it.**
-- **https://github.com/lucasucal/reality-check-contestants** (public). At 12:30 it was still one version behind
-  (commit 8eda78f, `PUBLISHED_FROM` d2d6c87). The zip adds the demo dataset info, a **new home pose** and a
-  rotated gripper mount. Check the repo now and then for updates, and use whichever is newer.
+**The official contestant pack.** For new practice runs and demo collection, use the supplied
+`reality-check-practice` snapshot with `PUBLISHED_FROM` **`a4979fcf6edbb147c6e76ac9f7c1f22112e00589`**.
+It adds always-on protective stops and updates task spawn bounds and goal rendering. The older `f864e36`
+zip and the [public mirror](https://github.com/lucasucal/reality-check-contestants) are not substitutes
+unless their `PUBLISHED_FROM` matches.
 
 Whenever these notes and the pack disagree, **the pack wins**. The key files:
-- `contestants/RULES.md`, `SUBMIT.md`, `PRACTICE.md`, `KNOWN-ISSUES.md`
+- `contestants/RULES.md`, `SAFETY.md`, `SUBMIT.md`, `PRACTICE.md`, `KNOWN-ISSUES.md`
 - `docs/api.md`: the HTTP contract
 - `starter/`: the template policy repo, `rc_sdk`, `scripts/selftest.py`, and the SmolVLA example
 - `engine/`: the actual judging simulator (MuJoCo). `engine/rc_engine/score.py` and `tasks/tabletop.py` hold the grading code
@@ -51,8 +50,7 @@ Whenever these notes and the pack disagree, **the pack wins**. The key files:
 7. **Work in small, verified steps** and report numbers (success counts out of N, seeds used, `/act` timing) rather than "it works".
 
 ## A prompt to start Devin with
-> Read every file in this folder. Then unzip the attached reality-check-contestant-pack.zip (the newest official pack;
-> https://github.com/lucasucal/reality-check-contestants is the public copy, which may lag behind) and read
+> Read every file in this folder. Then open the pinned `reality-check-practice` snapshot above and read
 > `contestants/*.md` and `docs/api.md`. Start with work package A in `04-work-packages.md`. Follow the ground rules in
 > `00-START-HERE.md`, especially: ask before any Modal job over $1, never commit secrets or weights, and don't
 > submit to the leaderboard. When package A is done, report the selftest and practice output, then continue with B.

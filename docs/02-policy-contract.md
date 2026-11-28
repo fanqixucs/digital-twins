@@ -79,16 +79,24 @@ or a chunk of 1–16 of those:
   - Joint limits are ±2π, except the elbow at ±160°.
   - The whole step is scaled down if the TCP or the elbow would move faster than 1.5 m/s.
 - At step 0 the target is `HOME_Q = [-2.932028, -1.278959, -2.076159, -1.365526, 1.570474, 0.615173307]`. This is the
-  value in the newer zip pack; the older GitHub version had `[-0.2055, -1.1091, ...]`, so **read it from the pack's
-  `starter/scripts/selftest.py` / `docs/api.md` rather than hard-coding it**. The zip pack also clocks the whole tool
-  assembly by 7π/8 about the flange (`TOOL_MOUNT_YAW` in `engine/rc_engine/embodiment.py`). Summing sent increments is exact
-  only if the runner applies each one unchanged. Our wrapper instead rebases each chunk on `joint_pos`, which can lag
-  the target (0.1 s servo lookahead, plus contact); validate this trade-off in practice.
+  value in the pinned practice pack. The wrapper bases model deltas on measured `joint_pos` and separately
+  estimates the engine target from the previous chunk prefix implied by the observation step counter.
+  The estimate is not feedback from the engine: held, clamped or scaled actions can make it drift.
+- The wrapper caps planned target flange travel at **0.45 m/s** and checks the workspace and J1/J3
+  with margins. If a step would exceed the **3 cm** flange gap, the wrapper scales or drops it and
+  holds the last gripper command and joint target for the rest of the chunk. If lag already exceeds 3 cm at
+  a new observation, it requests one bounded step back toward the measured joints, then holds, without
+  querying the model. The engine still checks actual motion every **5 ms** and
+  stops above **0.6 m/s** or outside its bounds. These planned checks are not a guarantee.
 - **`gripper` is an absolute target in [0, 1], 1 = open.** It isn't summed.
 - A malformed response becomes a held step (zero delta, previous gripper).
 
 ## Time budget
 `/act` gets **90 s cumulative per attempt** (the event page said 60 s, so **design for 60 s**), transport included.
+The policy admits inference against a **60 s per-episode estimate**: reserve **16 s** for first-call warmup
+plus **131 ms** per inference, charging the measured wall time instead if it was higher. When the next call
+doesn't fit, return hold chunks without inference. This cannot preempt a slow in-flight call or enforce the
+runner's transport deadline.
 | Actions per call | Calls per attempt | Budget per call (90 s) | Budget per call (60 s) |
 |---|---|---|---|
 | 1 | 1,200 | 75 ms | 50 ms |
@@ -104,12 +112,16 @@ Overhead is about 23 ms per call (provisional). **A big model must return chunks
 3. The **`practice` tool** (from the contestant-pack root) runs the published image with the judged loader, mounts and
    offline settings against the public engine:
    ```sh
+   cd /path/to/reality-check-practice
+   test "$(cat PUBLISHED_FROM)" = a4979fcf6edbb147c6e76ac9f7c1f22112e00589 || exit 1
    (cd runner && uv sync --group practice)
    docker build -t rc-engine:dev engine/
    docker run -d --rm --name rc-engine -p 127.0.0.1:8090:8090 --gpus all -e MUJOCO_GL=egl -e NVIDIA_DRIVER_CAPABILITIES=all rc-engine:dev
    runner/.venv/bin/python -m practice run --repo /path/to/policy --model https://huggingface.co/<org>/<model> --revision <rev> --seeds 0-3
    ```
    It ends with a `VERDICT:` line and prints `/act` p50/p95 and seconds per attempt against the budget.
+   Check protective-stop counts, task completion and cumulative `/act` time. A hold keeps the normal
+   inference cadence but may slow task progress.
    - Without an NVIDIA GPU, the CPU runs at about 3 steps/s.
    - On macOS the engine also runs natively, at about 20–30 steps/s:
      `cd engine && uv sync && MUJOCO_GL=cgl .venv/bin/python -m rc_engine`, then drive it with `runner`'s

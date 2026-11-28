@@ -1,9 +1,12 @@
 import json, sys
 import numpy as np
 sys.path.insert(0, sys.argv[1]); sys.path.insert(0, sys.argv[3])
-import mujoco
-from rc_engine.tasks import make_env
-from rc_engine.embodiment import ARM_JOINTS, HOME_Q
+try:
+    import mujoco
+    from rc_engine.tasks import make_env
+    from rc_engine.embodiment import ARM_JOINTS, HOME_Q
+except ImportError as exc:
+    raise SystemExit(f"This tool requires MuJoCo and the contestant-pack engine: {exc}") from exc
 G = json.load(open(sys.argv[2]))
 import policy.scripted.geom as geom
 env = make_env("bolt_to_tray"); env.reset(0, options={"profile": "public"}); m, d = env.model, env.data

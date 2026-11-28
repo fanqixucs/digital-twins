@@ -1,9 +1,12 @@
 import math, sys, time
 import numpy as np
 sys.path.insert(0, sys.argv[1]); sys.path.insert(0, sys.argv[2])
-import mujoco
-from rc_engine.tasks import make_env
-from rc_engine.embodiment import ARM_JOINTS, HOME_Q, GRIPPERFRAME
+try:
+    import mujoco
+    from rc_engine.tasks import make_env
+    from rc_engine.embodiment import ARM_JOINTS, HOME_Q, GRIPPERFRAME
+except ImportError as exc:
+    raise SystemExit(f"This tool requires MuJoCo and the contestant-pack engine: {exc}") from exc
 from policy.scripted import ik, geom
 env = make_env("bolt_to_tray"); env.reset(0, options={"profile": "public"}); m, d = env.model, env.data
 base = m.body("base_link").id; site = m.site(GRIPPERFRAME).id; qadr = [m.jnt_qposadr[m.joint(j).id] for j in ARM_JOINTS]

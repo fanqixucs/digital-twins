@@ -25,7 +25,7 @@ from . import geom, ik, motion, perception, planner, skill_pocket
 
 try:
     from twin import EMPTY_GRIPPER, plan_in_twin
-except Exception:  # pragma: no cover - the twin is optional
+except Exception:  # optional twin setup can fail during import
     plan_in_twin, EMPTY_GRIPPER = None, 0.09
 
 try:
@@ -416,7 +416,7 @@ class ScriptedTray(Policy):
             if self.n_goals and self.placed >= self.n_goals:
                 self.phase = "done"; return
             # the planner found nothing: the previous word-matching path
-            if "tray" not in text:
+            if "tray" not in text.replace("nearer the tray", ""):
                 if plan_in_twin is not None and ("hole" in text or "pocket" in text):
                     self._plan_fixture(obs, joints); return
                 self._say(f"not a tray task ({text[:60]!r}); holding still"); self.phase = "done"; return

@@ -7,9 +7,8 @@ The model predicts ABSOLUTE joint angles (that's what the dataset's `action` hol
     2. turn them into moves: delta_k = clip(q_k - target, +-0.05 rad); target += delta_k
     3. return at most RC_ACTIONS_PER_CALL of them as one `action_chunk`
 
-The API applies deltas to a hidden commanded target. Start each chunk from measured joint positions rather
-than carrying forward a target that may have been clamped or only partly applied. Measurements can lag
-the commanded target, so validate the approximation in the simulator.
+The model sees measured joints. The API applies deltas to a hidden commanded target; estimate it from the
+acknowledged steps and limit how far its flange can lead the measured arm.
 
 /weights layout (our Hugging Face model repo):
     policy/      the fine-tuned checkpoint (config.json, model.safetensors, policy_*processor*.json, stats)
@@ -34,9 +33,9 @@ from rc_sdk.contract import MAX_JOINT_DELTA
 from rc_sdk.policy import Policy
 
 try:  # the safety layer lives next to this file; works both as a package and with policy/ on sys.path
-    from .safety import limit_step
+    from .safety import cap_target_gap, flange, limit_step, recover_target
 except ImportError:  # pragma: no cover
-    from safety import limit_step
+    from safety import cap_target_gap, flange, limit_step, recover_target
 
 # Must match RENAME in training/scripts/modal_train.py: dataset camera -> SmolVLA slot.
 CAMERA_SLOTS = {
@@ -45,6 +44,9 @@ CAMERA_SLOTS = {
     "wrist": "observation.images.camera3",
 }
 DEFAULT_ACTIONS_PER_CALL = 10
+INFERENCE_BUDGET_S = 60.0
+INFERENCE_P95_S = 0.131
+FIRST_CALL_WARMUP_S = 16.0
 JOINT_LIMITS = np.array([2 * np.pi, 2 * np.pi, np.deg2rad(160), 2 * np.pi, 2 * np.pi, 2 * np.pi])
 
 
@@ -69,22 +71,37 @@ def _joint_delta(delta, gripper: float) -> dict:
     return {"type": "joint_delta", "values": [float(v) for v in delta], "gripper": gripper}
 
 
-def _make_chunk(predicted: np.ndarray, target: np.ndarray, limit: int) -> list[dict]:
+def _hold_actions(count: int, gripper: float) -> list[dict]:
+    return [_joint_delta([0.0] * 6, gripper) for _ in range(count)]
+
+
+def _make_chunk(predicted: np.ndarray, measured: np.ndarray, limit: int,
+                commanded: np.ndarray | None = None, *, gripper: float = 0.0) -> list[dict]:
     if predicted.ndim == 3 and predicted.shape[0] == 1:
         predicted = predicted[0]
     if predicted.ndim != 2 or predicted.shape[1] != 7:
         return []
+    target = measured
+    commanded = measured if commanded is None else commanded
+    measured_flange = flange(measured)
     actions = []
     for row in predicted[:limit]:
         if not np.isfinite(row).all():
             break
         absolute = np.clip(row[:6], -JOINT_LIMITS, JOINT_LIMITS)
         delta = np.clip(absolute - target, -MAX_JOINT_DELTA, MAX_JOINT_DELTA)
-        delta, ok = limit_step(target, delta)  # flange <= 0.45 m/s; never leave the safety box / J1, J3 ranges
+        delta, ok = limit_step(commanded, delta)
         if not ok:
-            break                              # end the chunk here; the next call re-plans from the measured joints
+            return actions + _hold_actions(limit - len(actions), gripper)
+        delta, gap_limited = cap_target_gap(commanded, delta, measured_flange)
+        if gap_limited and not np.any(delta):
+            return actions + _hold_actions(limit - len(actions), gripper)
         target = target + delta
-        actions.append(_joint_delta(delta, float(np.clip(row[6], 0.0, 1.0))))
+        commanded = commanded + delta
+        gripper = float(np.clip(row[6], 0.0, 1.0))
+        actions.append(_joint_delta(delta, gripper))
+        if gap_limited:
+            return actions + _hold_actions(limit - len(actions), gripper)
     return actions
 
 
@@ -94,6 +111,8 @@ class RCSmolVLA(Policy):
         self._episode = None
         self._gripper = 0.0
         self._memo: tuple[Any, Any, dict[str, Any]] | None = None
+        self._last_chunk: tuple[int, np.ndarray, list[dict]] | None = None
+        self._inference_spent_s = 0.0
 
     def load(self) -> None:
         from lerobot.configs.policies import PreTrainedConfig
@@ -135,34 +154,63 @@ class RCSmolVLA(Policy):
         if episode_id != self._episode or step == 0:
             self._episode = episode_id
             self._gripper = 0.0
+            self._last_chunk = None
+            self._inference_spent_s = 0.0
             self.policy.reset()
 
         t0 = time.time()
-        actions = self._predict(obs)
+        joints = self._measured_joints(obs)
+        actions = []
+        if joints is not None:
+            commanded = self._estimated_target(step, joints)
+            recovery = recover_target(joints, commanded, MAX_JOINT_DELTA)
+            if recovery is not None:
+                actions = [_joint_delta(recovery, self._gripper)]
+                actions += _hold_actions(self.actions_per_call - 1, self._gripper)
+            else:
+                actions = self._predict(obs, joints, commanded)
         if not actions:
-            actions = [_joint_delta([0.0] * 6, self._gripper)]
+            actions = _hold_actions(1, self._gripper)
+        self._last_chunk = (step, commanded, actions) if type(step) is int and joints is not None else None
         out = {"type": "action_chunk", "actions": actions}
         if type(step) is int and step % 100 < len(actions):
             print(f"[rc] step {step}: {len(actions)} actions in {1000 * (time.time() - t0):.0f} ms", flush=True)
         self._memo = (episode_id, step, out)
         return out
 
-    def _predict(self, obs: dict[str, Any]) -> list[dict]:
+    def _estimated_target(self, step, joints: np.ndarray) -> np.ndarray:
+        if type(step) is int and self._last_chunk is not None:
+            previous_step, start, actions = self._last_chunk
+            applied = step - previous_step
+            if 0 < applied <= len(actions):
+                return np.clip(start + np.sum([a["values"] for a in actions[:applied]], axis=0),
+                               -JOINT_LIMITS, JOINT_LIMITS)
+        return joints
+
+    def _measured_joints(self, obs: dict[str, Any]) -> np.ndarray | None:
         try:
             proprio = obs["proprio"]
             gripper = float(proprio["gripper"])
             if not np.isfinite(gripper):
-                return []
+                return None
             self._gripper = float(np.clip(gripper, 0.0, 1.0))
             joints = np.asarray(proprio["joint_pos"], dtype=np.float64)
         except (KeyError, TypeError, ValueError, OverflowError):
-            return []
+            return None
         if joints.shape != (6,) or not np.isfinite(joints).all():
-            return []
-        joints = np.clip(joints, -JOINT_LIMITS, JOINT_LIMITS)
+            return None
+        return np.clip(joints, -JOINT_LIMITS, JOINT_LIMITS)
+
+    def _predict(self, obs: dict[str, Any], joints: np.ndarray, commanded: np.ndarray) -> list[dict]:
         instruction = obs.get("instruction")
         if not isinstance(instruction, str) or not instruction.strip():
             return []
+        allowance = INFERENCE_P95_S
+        if self._inference_spent_s == 0.0:
+            allowance += FIRST_CALL_WARMUP_S
+        if self._inference_spent_s + allowance > INFERENCE_BUDGET_S:
+            return _hold_actions(self.actions_per_call, self._gripper)
+        start = time.perf_counter()
         frame: dict[str, Any] = {
             "observation.state": torch.tensor([*joints, self._gripper], dtype=torch.float32),
             "task": instruction,
@@ -172,8 +220,12 @@ class RCSmolVLA(Policy):
                 frame[slot] = _jpeg_chw(obs["images"][view])
         except (KeyError, TypeError, ValueError, OSError, Image.DecompressionBombError):
             return []
-        batch = self.preprocess(frame)
-        with torch.inference_mode():
-            chunk = self.policy.predict_action_chunk(batch)       # [1, T, 7], normalised
-            chunk = self.postprocess(chunk)                       # absolute joint angles + gripper
-        return _make_chunk(chunk.detach().float().cpu().numpy(), joints, self.actions_per_call)
+        try:
+            batch = self.preprocess(frame)
+            with torch.inference_mode():
+                chunk = self.policy.predict_action_chunk(batch)       # [1, T, 7], normalised
+                chunk = self.postprocess(chunk)                       # absolute joint angles + gripper
+            return _make_chunk(chunk.detach().float().cpu().numpy(), joints, self.actions_per_call, commanded,
+                               gripper=self._gripper)
+        finally:
+            self._inference_spent_s += max(allowance, time.perf_counter() - start)
