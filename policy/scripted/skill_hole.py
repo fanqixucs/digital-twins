@@ -145,6 +145,7 @@ def plan_grasp(q0, det: dict, bore: str | None = None, head_flip: bool = False):
 
 
 PROBE_STEP = 0.012         # m toward the head per probe after a grasp that closed on the shank
+MAX_PROBES = 5             # 60 mm: past the end of an M24 shank
 
 
 def plan_probe(q0, info: dict, step: float = PROBE_STEP):
@@ -385,7 +386,7 @@ def _axis_diff(a: float, b: float) -> float:
     return min(d, math.pi - d)
 
 
-NEAR_FIXTURE = 0.05     # a detected bolt centre this close to the fixture footprint leans on it (on its head)
+NEAR_FIXTURE = 0.075    # a detected bolt centre this close to the fixture footprint leans on it (on its head)
 MAX_LAYDOWNS = 2
 EMPTY_GRIP = 0.09          # closed on nothing reads ~0.073
 FINGERTIP = 0.13           # closed fingertips below the gripperframe (top-down)
@@ -662,6 +663,14 @@ class HoleRun:
 
     def _release_and_survey(self, why):
         self.push(plan_release(self.p._last_q(), self.info))
+        if getattr(self, "lay_xy", None) is not None and self._tries() < MAX_TRIES:
+            # we moved this bolt: the planner's goal-picture matching would not find it again
+            from . import perception
+            self.say(why + " (re-finding the moved bolt here)")
+            self.lay_xy = np.asarray(self.det["xy"], float)
+            self.p._push(motion.joint_path(self.p._last_q(), perception.SURVEY_Q), 1.0); self.p._hold(6, 1.0)
+            self.state = "resurvey"
+            return
         self._back_to_survey(why)
 
     def _check(self, obs, joints, grip):
@@ -672,7 +681,7 @@ class HoleRun:
         widest = b["af"] if self.trust_seat else BOLTS["bore_m30"]["af"]   # untrusted size: a bigger head may come
         if w > widest + WIDE_SLACK:
             self._release_and_survey("closed wider than the head: not across the bolt; looking again"); return
-        if head is False and info["probes"] < 2:
+        if head is False and info["probes"] < MAX_PROBES:
             probe = plan_probe(self.p._last_q(), info)
             if probe is not None:
                 self.say("closed on the shank; probing toward the head")
