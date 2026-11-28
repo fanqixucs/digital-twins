@@ -315,6 +315,8 @@ class ScriptedTray(Policy):
     def _plan_seat(self, goal, obs, joints, text, goals=()) -> None:
         """A hole / pocket goal: a registered skill for the seat, else the twin's fixture path - only when the plan is
         the public fixture task's (the twin always inserts the shorter bolt and the M30 nut: elsewhere a decoy)."""
+        if (goal := fallback.next_goal(self, goal, goals)) is None:
+            return
         skill = self.SEAT_SKILLS.get(goal["seat"])
         self.fb_goal = goal
         if skill is not None:

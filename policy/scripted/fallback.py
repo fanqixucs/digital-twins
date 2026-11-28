@@ -163,6 +163,15 @@ def engage(p, obs, joints, goal=None) -> None:
     p.phase = "done"
 
 
+def next_goal(p, goal, goals=()):
+    """The planner's first goal the fallback has not given up on (the planner keeps listing a part left where it was)."""
+    gave_up = (p.fb or {}).get("abandoned", set())
+    nxt = next((g for g in (goal, *goals) if g["seat"] not in gave_up), None)
+    if nxt is None:
+        p.phase = "done"
+    return nxt
+
+
 def _engage_goal(p, obs, joints, goal) -> None:
     from .policy import _rgb
     fb, seat, det = p.fb, goal["seat"], goal["part"]
@@ -181,6 +190,7 @@ def _engage_goal(p, obs, joints, goal) -> None:
         p.phase = "fb_check"; return
     p._say(f"fallback: planner goal -> {seat}: no more tries / no plan; on to the next goal")
     p.placed += 1; fb["goal"] = None          # give this goal up; the planner moves on (stops once all are counted)
+    fb.setdefault("abandoned", set()).add(seat)
     p.phase = "survey"
 
 
