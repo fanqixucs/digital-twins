@@ -1,112 +1,58 @@
-# Status (Sat 28 Nov, 18:35)
+# Status (Sat 28 Nov, 18:50)
 
-**In short:** the pipeline works end to end:
-1. the organisers' data trains on Modal
-2. our policy runs offline in their sim
-3. their runner scores it
+## Where we are
+- **Best leaderboard score: 13.00** (run #124, scripted policy).
+  - `bolt_to_tray` **101.24**: 4 of 4 successes at 100% precision.
+  - `bolt_and_nut_to_fixture` 0.
+  - Hidden tasks 0 / 1.86 / 0 / 0.
+- **Main track: the camera-based scripted policy** (`policy/scripted/`). No AI model inside: cameras → geometry → planned arm motion.
+- **Everything is on `main`.** `main` = branch `emilija/scripted` + Mani's run-124 fixes (PR #5). `manifest.json` points at `policy.scripted.policy:ScriptedTray`.
+- **Why 13 and not more:** hidden tasks are 75% of the score, and most of them need **holes and hex pockets**, not the tray. That's the gap we're closing now.
 
-But the model scores **0** so far, because it learned only from **real** camera footage and judging uses **sim** images.
-The fix is **sim-generated training data**, which Devin is building now.
-
-**Submissions:** run **#40** = stage 2 as a pipeline test. **Scored 0.00** (expected), and the **pipeline works in the judging image**:
-- all 24 attempts ran and ended normally
-- model load 2.1 s; `/act` p50 118 ms, p95 131 ms; peak memory 8.5 GiB
-
-Next submission possible from ~15:05.
-
-## 🏁 Run #124 (scripted policy) scored **13.00**, up from 6.88
-- `bolt_to_tray` **101.24: 4 of 4 successes**, all precision 100%, 185-221 steps (~10 s)
-- `bolt_and_nut_to_fixture` 0 (the policy held still on non-tray tasks in this version)
-- hidden tasks: 0, **1.86**, 0, 0. Most hidden tasks are not tray tasks, so holes/pockets are where the points are
-- `/act` p50 4 ms, memory 0.5 GiB
-- Next version (branch `emilija/scripted` 2cfd2f0+): fixture task through Devin's digital twin (partial points locally)
-
-## 🔁 Main track is now a camera-based scripted policy (branch `emilija/scripted`)
-Like the top teams (DAVE #2 and the organisers both use perception + scripted motion; teams with only a trained VLA score ~0):
-1. find the fixture with the wrist camera (exact pose from the joint angles): median error 3.6 mm / 0.6 deg
-2. move to a survey pose, detect the parts from above (washer ~2 mm, nut ~8 mm, lying bolts ~1-2 cm)
-3. pick the part the instruction names, grasp top-down, check the grasp from the gripper reading, retry up to 3x
-4. place it (tray done; holes / hex pockets next)
-
-- **Tray task, local judged-settings runs: 7/8 and 11/12 successes, all at precision 100% (mean 86.8-90.8).**
-- Submitted Sat ~19:15: repo `fec938e` (branch `emilija/scripted`), model `digital-twins-rc/scripted` @ `6ca52ec`
-  (the policy loads no weights; the repo just holds its parameters).
-- Next: nut -> hex pocket (Emilija + Claude), bolt -> hole via a "digital twin" of Devin's planner (Devin), fixture-task
-  instruction parsing, then the leaning-bolt tray case.
-- The SmolVLA track (`main`, best 6.88) is now the fallback.
-
-## 🏁 Leaderboard: run #103 scored **6.88** (clean1)
-Submitted 16:49, scored 17:01. Repo `f2ed606`, model `digital-twins-rc/smolvla` @ `d4625af` (clean1).
-- `bolt_to_tray` **55.08**: **2 of 4 successes** (96 and 115 steps, precision 100%, 111.44 and 108.83 pts), 1 miss,
-  1 protective stop at step 72.
-- `bolt_and_nut_to_fixture` 0: 3 of 4 ended in protective stops (the arm grabs at the decoy / presses the fixture).
-- Hidden tasks 0 (all ended normally). `/act` p50 113 ms, peak memory 8.5 GiB.
-- Next: fixture-task sim demos (with the decoy present) and the safe new-engine tray data (`rc-sim-004-tray`+).
-
-## Latest results: real-only vs real + sim (new engine, protective stops ON; 2 public tasks x 4 seeds)
-| | **clean-real** (base + 82 clean real) | **clean-mix** (base + clean real + 258 sim) | **clean1** (chain + clean real + 258 sim) |
-|---|---|---|---|
-| Points (public mean) | 0 | 0 | **13.74** (tray 27.48: one **success**, 5.4 s, precision 100%, 109.87 pts) |
-| Closest gripper to target, tray | 19–45 cm | 5–19 cm | **0.5–18 cm** |
-| Parts touched / moved | never / 0 | once / ~1 cm | 3 of 4 tray attempts; one bolt carried 49 cm into the tray |
-| Protective stops | 0 | 5 (all flange speed 0.62–0.80 m/s) | 3 (flange speed) |
-
-**Reading:** real-only data never brings the arm within 19 cm of a part (it reaches for where parts were in the real
-recordings). The sim data is what makes it reach, grasp and score. What costs points now is **protective stops**: the arm
-presses into the fixture (600–950 N), contact holds it back while the command keeps moving, then it snaps past 0.6 m/s.
-**Guard implemented; clean1 retest pending:** the policy estimates the commanded target and limits its flange
-to ~3 cm from the last measured flange, in addition to the planned flange speed and workspace/J1/J3 checks
-(`policy/safety.py`). Validate stop counts, task completions and `/act` time on practice pack `a4979fc`.
-
-## Results so far
-Each test = the 2 public tasks × 4 seeds = **8 attempts** of 60 s each, in the organisers' sim.
-
-| Model | Training | Sim test | What the arm does |
-|---|---|---|---|
-| stage 1 | 1,500 steps on the real data (H100, 10 min) | 0 / 8 attempts | Moves toward the fixture, ignores where the parts are |
-| stage 2 | +3,000 steps on top of stage 1 (20 min) | 0 / 8 attempts | Same; bumps the fixture less (155 N vs 190 N) |
-| stage 3a | +1,500 steps from stage 2 on **sim tray v2 only** (10 min) | 0 / 4 tray attempts | **Now goes to the actual part within 2 s** (2–11 cm sideways, was 24–44 cm) and tries to grasp, but misses; then presses into the tray/fixture (204–342 N) |
-| **clean1** | from stage 3a; **82 clean real** episodes (8 bad ones removed: 33, 42, 46, 48, 51, 56, 66, 88, 0-based) **+ 258 sim tray** (`rc-sim-002-tray`, `rc-sim-003-tray`); B200 | training → sim test | A/B: real + sim |
-| **clean-real** | from the SmolVLA base; the **same 82 clean real** episodes, **no sim**; B200 | training → sim test | A/B: real only |
-| **clean-mix** | from the SmolVLA base; **82 clean real + 258 sim tray** (same data as clean1, clean lineage); B200 | training → sim test | A/B: real + sim |
-
-Timing is fine: ~0.2 s per call, ~23 s of the 60 s `/act` budget per attempt.
-
-## Training data (which dataset is current)
-All in the HF org [digital-twins-rc](https://huggingface.co/organizations/digital-twins-rc) (private) unless noted.
-| Dataset | What | Status | Used by |
-|---|---|---|---|
-| `w3joe/reality-check-dataset@v3.0` (public, organisers) | 90 real-arm demos, 3 tasks. **Exclude 33, 42, 46, 48, 51, 56, 66, 88** (0-based; failures found by review, though labelled successes) | ✅ current (cleaned) | stage 1, 2 (uncleaned); clean1, clean-real (cleaned) |
-| `rc-sim-002-tray` (was `rc-sim-demos-tray-v2`) | 50 sim tray demos (20 bolt, 30 washer), **new engine** f864e36, all 4 rooms | ✅ current | stage 3a, clean1 |
-| `rc-sim-003-tray` | 208 sim tray demos (seeds 60–299), new engine | ✅ current | clean1 |
-| `rc-sim-001-tray-DEPRECATED-old-engine` | 33 sim tray demos on the **old** engine (wrist view rotated 157.5°) | ❌ **deprecated, don't train on it** | (none) |
-| *next from Devin* | bigger tray set (seeds 60–299), then parts spread across the table + fixture task | in progress | stage 3+ |
-
-**Why stage 1–2 scored 0** (short version): the model learned *where* parts were in the real recordings (in front of and left of
-the fixture), but the sim places them on the other side, so the arm reaches for an empty spot and closes on air. The sim
-data fixes that: in stage 3a (sim tray data only) the arm goes straight to the real part. Next gaps: precise grasp, recovery, and pushing into the fixture.
-
-## Who's doing what
-| Who | On |
+## Local tests on hidden-style tray tasks (we wrote 4 tasks like the hidden ones; 4 seeds each)
+| Task | Result |
 |---|---|
-| **Emilija** (+ Claude) | Training, sim testing, Hugging Face upload, submissions. Next: stage 3 = real + sim data, as soon as the sim data exists |
-| **Devin** | A scripted demo generator in the organisers' sim, in the **same format** as the organisers' data. First set `digital-twins-rc/rc-sim-demos-tray`: 33 episodes, 87% success, but built on the **older GitHub engine** (wrist view rotated 157.5°), so **don't train on it**. Regenerating with the newest pack → `digital-twins-rc/rc-sim-demos-tray-v2` |
-| **Teammate** | Researching the optimal policy file; trying approach 2 (from the Digital Twins channel); finding the minimal set of resources to generate the dataset. **Please sync with Devin's sim-data work so we don't build it twice** |
+| nut → tray | **4/4** (~100 pts) |
+| bolt + washer → tray | **4/4** (~90 pts) |
+| larger bolt → tray (smaller one is a decoy) | 2/4 |
+| smaller bolt → tray (larger one is a decoy) | **0/4**, being fixed now |
 
-## Next
-1. Devin's tray **v2** → **stage 3** (real + sim) → sim test. Ready and tested (merge → train on the merged set):
-   `modal run training/scripts/modal_train.py::merge_data --name rc-mix-v1 --sources "w3joe/reality-check-dataset@v3.0,digital-twins-rc/rc-sim-demos-tray-v2@v3.0"`
-   then `modal run --detach training/scripts/modal_train.py::train --tag stage3 --steps 3000 --init-from stage2 --mix rc-mix-v1`
-2. **Submit the first model that scores points.** (The pipeline test, run #40, is in.)
-3. Then repeat every hour: more/varied sim data → train → test → submit if better.
+## In progress right now (in parallel)
+| Stream | What | Branch |
+|---|---|---|
+| Bolt → hole skill | pick a lying bolt, stand it head-up, lower it into the right bore | `emilija/skill-hole` |
+| Nut → pocket skill | close-up look at the nut, line up its flats with the hex pocket, drop it in | `emilija/skill-pocket` |
+| Goal planner | instruction + goal images → which part goes to which seat; never touch decoys | `emilija/skill-planner` |
+| Tray fixes | smaller/larger bolt choice among decoys | `emilija/scripted` |
+| Devin | digital twin of the fixture task (`twin/`), used now as the fallback for holes/pockets | `rc-sim-demos` `devin/twin` |
+| Organisers' policy | asked the organisers whether we may build on their Apache-2.0 policy (`w3joe/rc-qwen-visionik-policy`); a copy is being prepared for a fast switch if they say yes | not in repo yet |
+
+Each skill gets merged into `main` once it passes locally **and** `bolt_to_tray` still scores 4/4.
+
+## How the scripted policy works
+1. **Fixture:** found with the wrist camera at the start pose (median error 3.6 mm / 0.6°).
+2. **Parts:** survey pose, detect parts from above (size, holes, bolt head direction, nut flats).
+3. **Pick:** the part the instruction names; top-down grasp; check the grip from the gripper reading; retry up to 3×.
+4. **Place:** tray works. Holes and pockets are coming (the streams above).
+
+All motion stays under the protective-stop limits (flange speed capped at 0.36–0.45 m/s, safety box, J1/J3 ranges).
+
+## Submissions
+| Run | What | Score |
+|---|---|---|
+| #40 | SmolVLA stage 2 (pipeline test) | 0.00 |
+| #103 | SmolVLA clean1 | 6.88 |
+| **#124** | **scripted policy** (repo `fec938e`, model `digital-twins-rc/scripted` @ `6ca52ec`) | **13.00** |
+
+1 submission per hour; failed runs count; submissions close **Sun 12:30**.
+
+## SmolVLA (fallback track)
+Best 6.88. Trained on real + sim demos on Modal. It reaches and sometimes grasps, but hits protective stops and can't do the fixture. Kept as a fallback; no more training planned unless the scripted track stalls. Details are in the git history of this file, `training/`, and `policy/rc_smolvla.py`.
 
 ## Where things are
-- **Code:** `policy/rc_smolvla.py` (the policy), `training/scripts/modal_train.py` (training), `training/scripts/modal_eval.py` (sim test + upload)
-- **Weights:** Emilija's Modal volume `reality-check` (`train/<run>/checkpoints/`). Submitted ones go to the HF org
-  [digital-twins-rc](https://huggingface.co/digital-twins-rc) as `digital-twins-rc/smolvla` (public, as the rules require)
-- **Rules, scoring, API, plan:** [`docs/`](docs/). Start with `docs/00-START-HERE.md` (written so coding agents can use it too)
-- **Key rules:**
-  - hidden tasks = 75% of the sim score
-  - the real-arm final (top 3) runs only the 2 public tasks
-  - 1 submission per hour, and failed runs still count
-  - submissions close **Sun 12:30**
+- **Scripted policy:** `policy/scripted/` (`policy.py` = the phases, `perception.py`, `geom.py` + `ik.py` = exact arm maths, `motion.py`, `geometry.json`)
+- **Safety limits:** `policy/safety.py`
+- **Digital twin (Devin):** `twin/`
+- **Calibration / test tools:** `training/scripted_tools/`
+- **Rules, scoring, API:** [`docs/`](docs/), starting with `docs/00-START-HERE.md`
+- **HF org:** [digital-twins-rc](https://huggingface.co/digital-twins-rc)
