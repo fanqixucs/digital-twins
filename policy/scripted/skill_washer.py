@@ -29,7 +29,7 @@ WASHERS = {33: (0.060, 0.034, 0.005), 20: (0.037, 0.021, 0.003), 16: (0.030, 0.0
 # kit bolts: shank length, head height, across flats, shank diameter
 BOLTS = {16: (0.05, 0.010, 0.024, 0.016), 24: (0.07, 0.015, 0.036, 0.024), 30: (0.10, 0.0187, 0.046, 0.030)}
 PAD_DROP = 0.131          # gripperframe -> bottom of the closed pads
-PAD_CLEAR = 0.0015        # pads this far above the table when grasping a washer
+PAD_CLEAR = 0.0008        # pads this far above the table when grasping a washer
 LOOK_Z = 0.15
 CARRY_Z = 0.15
 RELEASE_GAP = 0.003       # washer bottom this far above the block top when we let go
@@ -60,20 +60,50 @@ def _wrap(other):
     return skill
 
 
-def restack(text: str, goals: list[dict]) -> list[dict]:
-    """"Drop the washer onto the bolt" reads as washer + bolt -> tray to the planner: make it the stacked goal."""
+def _ringness(d: dict) -> float:
+    return d.get("hole", 0.0) - abs(d["length"] - d["width"]) / max(d["length"], 1e-3)
+
+
+def _boltness(d: dict) -> float:
+    return d["length"] / max(d["width"], 1e-3) + 10.0 * d["length"] - 3.0 * d.get("hole", 0.0)
+
+
+def _same(a, b) -> bool:
+    return a is not None and b is not None and math.hypot(a["xy"][0] - b["xy"][0], a["xy"][1] - b["xy"][1]) < 0.02
+
+
+def restack(text: str, goals: list[dict], dets=()) -> list[dict]:
+    """Washer goals carry the other survey detections (`alts`: tried when the close-up shows no washer). "Drop the
+    washer onto the (standing) bolt" - the planner reads washer + bolt -> tray, or misses the washer - becomes the
+    stacked goal {washer, seat None, on: bolt}; never a tray goal for that bolt (moving it fails the task)."""
     t = (text or "").lower()
-    if not ON_BOLT.search(t) or re.search(r"\b(tray|hole|bore|pocket|fixture)\b", t):
-        return goals
-    w = next((g for g in goals if g.get("kind") == "washer"), None)
-    b = next((g for g in goals if g.get("kind") == "bolt"), None)
-    if w is None or b is None:
-        return goals
-    return [{"part": w["part"], "seat": None, "kind": "washer", "size": w.get("size", 33), "on": b["part"]}]
+    dets = list(dets or ())
+    if ON_BOLT.search(t) and not re.search(r"\b(tray|hole|bore|pocket|fixture)\b", t):
+        w = next((g["part"] for g in goals if g.get("kind") == "washer"), None)
+        b = next((g["part"] for g in goals if g.get("kind") == "bolt"), None)
+        if b is None:
+            b = max((d for d in dets if not _same(d, w)), key=_boltness, default=None)
+        if b is None:
+            return []
+        rest = [d for d in dets if not _same(d, b) and math.hypot(d["xy"][0] - b["xy"][0], d["xy"][1] - b["xy"][1]) > 0.04]
+        if w is None:
+            w = max(rest, key=_ringness, default=None)
+        if w is None:
+            return []
+        return [{"part": w, "seat": None, "kind": "washer", "size": 33, "on": b,
+                 "alts": sorted((d for d in rest if not _same(d, w)), key=_ringness, reverse=True)}]
+    out = []
+    for g in goals:
+        if g.get("kind") == "washer":
+            taken = [h["part"] for h in goals if h is not g]
+            g = {**g, "alts": sorted((d for d in dets if not _same(d, g["part"]) and not any(_same(d, x) for x in taken)),
+                                     key=_ringness, reverse=True)}
+        out.append(g)
+    return out
 
 
 # ------------------------------------------------------------------ perception
-def _blobs(rgb, joints, uv0, min_area=150):
+def _blobs(rgb, joints, uv0, min_area=150, fill=True):
     from .perception import _robot_mask
     m = part_mask(rgb, _robot_mask())
     n, lab, stats, cent = cv2.connectedComponentsWithStats(m, 8)
@@ -83,7 +113,8 @@ def _blobs(rgb, joints, uv0, min_area=150):
     k = min(ks, key=lambda k: float(np.hypot(*(cent[k] - uv0))))
     blob = (lab == k).astype(np.uint8)
     cnts, _ = cv2.findContours(blob, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
-    cv2.drawContours(blob, cnts, -1, 1, -1)
+    if fill:
+        cv2.drawContours(blob, cnts, -1, 1, -1)
     return blob, max(cnts, key=cv2.contourArea)
 
 
@@ -95,12 +126,17 @@ def measure_ring(rgb, joints, xy_guess):
     if got is None:
         return None
     blob, cnt = got
+    raw = (_blobs(rgb, joints, uv0[0], fill=False) or (blob,))[0]
+    hole = 1.0 - float(raw.sum()) / max(float(blob.sum()), 1.0)
+    (_c, (w_, h_), _a) = cv2.minAreaRect(cnt)
+    aspect = max(w_, h_) / max(min(w_, h_), 1.0)
     ys, xs = np.where(blob)
     c = geom.to_plane(T, f, np.array([[xs.mean(), ys.mean()]], float), TABLE_Z + 0.002)[0, :2]
     ring = geom.to_plane(T, f, cnt.reshape(-1, 2).astype(float), TABLE_Z + 0.002)[:, :2]
     od = 2.0 * math.sqrt(abs(cv2.contourArea(ring.astype(np.float32))) / math.pi)
     size = min(WASHERS, key=lambda s: abs(WASHERS[s][0] - od))
-    return {"xy": [float(c[0]), float(c[1])], "od": od, "size": size,
+    return {"xy": [float(c[0]), float(c[1])], "od": od, "size": size, "hole": hole, "aspect": aspect,
+            "ring": hole > 0.12 and aspect < 1.3 and abs(WASHERS[size][0] - od) < 0.006,
             "off": float(math.hypot(c[0] - xy_guess[0], c[1] - xy_guess[1]))}
 
 
@@ -220,6 +256,7 @@ class _State:
     def __init__(self, episode):
         self.episode, self.attempts = episode, 0
         self.goal, self.washer, self.bolt, self.bolt_xy, self.look_q, self.size = None, None, None, None, None, 33
+        self.alts, self.tried = [], []
 
 
 def _state(policy) -> _State:
@@ -243,6 +280,7 @@ def run(policy, goal: dict, obs, joints):
     if st.attempts >= MAX_ATTEMPTS:
         policy._say("washer: out of attempts"); policy.phase = "done"; return None
     st.goal, st.washer = goal, dict(goal["part"])
+    st.alts, st.tried = [d for d in goal.get("alts", ()) if not any(_same(d, t) for t in st.tried)], []
     if goal.get("seat") is None:
         on = goal.get("on")
         if not isinstance(on, dict):
@@ -272,7 +310,12 @@ def _measure_bolt(policy, obs, joints):
     st = _state(policy)
     if np.abs(np.asarray(joints) - st.look_q).max() > 0.01:
         policy._hold(3); return
-    m = measure_standing_bolt(_rgb(obs), joints, st.bolt["guess"], BOLTS[st.bolt["size"]])
+    fits = {s_: measure_standing_bolt(_rgb(obs), joints, st.bolt["guess"], BOLTS[s_]) for s_ in BOLTS}
+    fits = {s_: m_ for s_, m_ in fits.items() if m_ is not None}
+    m = None
+    if fits:
+        st.bolt["size"] = max(fits, key=lambda s_: fits[s_]["iou"])
+        m = fits[st.bolt["size"]]
     st.bolt["looks"] += 1
     policy._say(f"washer: bolt close-up {m and {k: (round(v, 4) if isinstance(v, float) else [round(u, 4) for u in v]) for k, v in m.items()}}")
     if m is None:
@@ -285,6 +328,14 @@ def _measure_bolt(policy, obs, joints):
     st.bolt_xy = m["xy"]
     if _look_washer(policy) is False:
         policy.phase = "done"
+
+
+def _fits(st) -> set:
+    """Washer sizes the goal accepts: M33 over every bore, M20 over bore_m16 too; over a bolt, shank clearance."""
+    seat = st.goal.get("seat")
+    if seat is None:
+        return {33} if st.bolt is None or st.bolt["size"] > 16 else {20, 33}
+    return {20, 33} if seat == "bore_m16" else {33}
 
 
 def _look_washer(policy):
@@ -307,6 +358,14 @@ def _measure_and_pick(policy, obs, joints):
         policy._hold(3); return
     m = measure_ring(_rgb(obs), joints, st.washer["xy"])
     policy._say(f"washer: close-up {m and {k: (round(v, 4) if isinstance(v, float) else v) for k, v in m.items()}}")
+    ok = m is not None and m["off"] < 0.04 and m["ring"] and m["size"] in _fits(st)
+    if not ok and st.alts:
+        st.tried.append(st.washer)
+        st.washer = dict(st.alts.pop(0))
+        policy._say("washer: not the washer close up; trying the next part")
+        if _look_washer(policy) is False:
+            policy.phase = "done"
+        return
     if m is not None and m["off"] < 0.04:
         st.washer["xy"], st.size = m["xy"], m["size"]
     else:
