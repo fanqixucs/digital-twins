@@ -231,3 +231,20 @@ def test_fallback_never_takes_negated_kind():
         def filled(self, seats): return [s for s in seats if self.seat_change.get(s, 0) > 0.25]
     dets = scene("nut30")
     assert planner.plan_goals("Move the bolt to the tray and leave the nuts.", dets, FIX, evidence=Ev()) == []
+
+
+def test_track_nudged_part():
+    """A missed grasp nudged the bolt off its start spot: the goal picture shows no change there any more, but the
+    bolt is still the goal part (tracked from the earlier plan); a part far from any tracked spot is not."""
+    class Ev:
+        seat_change = {"tray": 0.5}
+        def part_change(self, d): return 0.0
+        def change_at(self, p3, r): return 0.0
+        def filled(self, seats): return [s for s in seats if self.seat_change.get(s, 0) > 0.25]
+    dets = scene("bolt16")
+    assert planner.plan_goals("Put the bolt in the tray.", dets, FIX, evidence=Ev()) == []
+    near = [dets[0]["xy"][0] + 0.03, dets[0]["xy"][1]]
+    got = planner.plan_goals("Put the bolt in the tray.", dets, FIX, evidence=Ev(), track=[near])
+    assert [(g["part"]["label"], g["seat"]) for g in got] == [("bolt16", "tray")]
+    far = [dets[0]["xy"][0] + 0.2, dets[0]["xy"][1]]
+    assert planner.plan_goals("Put the bolt in the tray.", dets, FIX, evidence=Ev(), track=[far]) == []

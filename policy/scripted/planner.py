@@ -466,7 +466,7 @@ def _resolve_seat(seat: str, d: dict, kind: str, ev: GoalEvidence | None, taken:
 
 
 def plan_goals(instruction: str, dets: list[dict], fixture_pose=None, goal_images=None, cams=None,
-               joint_pos=None, evidence: GoalEvidence | None = None, done=()) -> list[dict]:
+               joint_pos=None, evidence: GoalEvidence | None = None, done=(), track=()) -> list[dict]:
     """Ordered goals [{"part": det, "seat": seat_id, "kind": .., "size": .., "on": ..}].
 
     goal_images / cams: {camera: RGB array} of the goal and of the step-0 view (with the arm at home, `joint_pos`
@@ -475,7 +475,9 @@ def plan_goals(instruction: str, dets: list[dict], fixture_pose=None, goal_image
 
     done: goals already placed this episode ({"kind", "seat"} dicts, e.g. earlier results of this function). Each
     one uses up the want it satisfied (and its seat), so a re-plan after a placement never repeats a want with
-    whatever part is left - e.g. the bolt as "the nut" once the nut is in its pocket."""
+    whatever part is left - e.g. the bolt as "the nut" once the nut is in its pocket.
+    track: xy of parts planned earlier this episode. A missed grasp can nudge a part off its start spot, where the
+    goal picture shows no change any more; a detection within TRACK_R of a tracked spot still counts as moving."""
     dets = _clean(dets or [], fixture_pose)
     ev = evidence
     if ev is None and goal_images is not None and cams is not None and joint_pos is not None:
@@ -483,6 +485,8 @@ def plan_goals(instruction: str, dets: list[dict], fixture_pose=None, goal_image
             ev = GoalEvidence.from_images(cams, goal_images, joint_pos, fixture_pose)
         except Exception:  # pragma: no cover - evidence is optional
             ev = None
+    if ev is not None and track:
+        ev = _Tracked(ev, [tuple(xy) for xy in track])
     wants = parse_instruction(instruction)
     goals: list[dict] = []
     used: set = set()
@@ -505,6 +509,27 @@ def plan_goals(instruction: str, dets: list[dict], fixture_pose=None, goal_image
     for sl in slots:
         goals += sl
     return goals
+
+
+TRACK_R = 0.05
+
+
+class _Tracked:
+    """GoalEvidence whose part_change is 1 near the parts planned earlier (they may have been nudged)."""
+    def __init__(self, ev, track):
+        self.ev, self.track = ev, track
+        self.seat_change, self.masks, self.cams = ev.seat_change, ev.masks, ev.cams
+
+    def part_change(self, d):
+        if any(math.dist(d["xy"], xy) < TRACK_R for xy in self.track):
+            return 1.0
+        return self.ev.part_change(d)
+
+    def change_at(self, p3, radius):
+        return self.ev.change_at(p3, radius)
+
+    def filled(self, seats):
+        return self.ev.filled(seats)
 
 
 def _remaining(wants: list[Want], done: list[dict]) -> list[Want]:

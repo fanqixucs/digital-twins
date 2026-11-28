@@ -183,6 +183,7 @@ class ScriptedTray(Policy):
         self.placed = 0            # bumped by the tray path and by the seat skills
         self.goal = None           # the goal being worked on
         self.done_goals: list = [] # {kind, seat} of the placed goals: the planner skips the wants they satisfied
+        self.track: list = []      # xy of parts planned so far (nudged parts keep counting as goal parts)
 
     def load(self) -> None:
         geom.G()                       # read geometry.json once
@@ -404,10 +405,13 @@ class ScriptedTray(Policy):
                         self.phase = "measure"; return
             while self.goal is not None and self.placed > len(self.done_goals):   # a skill / the tray path placed it
                 self.done_goals.append({"kind": self.goal["kind"], "seat": self.goal["seat"]})
-            goals = planner.plan_goals(text, dets, self.fixture, evidence=self.evidence, done=self.done_goals)
+            goals = planner.plan_goals(text, dets, self.fixture, evidence=self.evidence, done=self.done_goals,
+                                       track=self.track)
             if self.placed >= MAX_GOALS:
                 goals = []
-            self.n_goals = self.placed + len(goals) if goals or self.n_goals is None else self.n_goals
+            self.track = [g["part"]["xy"] for g in goals] + self.track[:6]
+            # most goals ever planned: a part the re-plan can't find any more still keeps the old fallback path
+            self.n_goals = max(self.n_goals or 0, self.placed + len(goals))
             self._say(f"plan ({self.placed}/{self.n_goals} placed): {planner.describe(goals)}")
             if goals:
                 self.goal = goals[0]
