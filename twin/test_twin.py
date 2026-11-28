@@ -54,6 +54,31 @@ assert module.plan_in_twin is None
             check=True,
         )
 
+    def test_policy_loads_with_malformed_twin_fixture_spec(self):
+        subprocess.run(
+            [sys.executable, "-c", """
+from pathlib import Path
+from unittest.mock import patch
+
+read_text = Path.read_text
+malformed_spec_read = False
+
+def read_with_bad_fixture_spec(path, *args, **kwargs):
+    global malformed_spec_read
+    if path.name == "fixture_v3.json":
+        malformed_spec_read = True
+        return "{invalid JSON"
+    return read_text(path, *args, **kwargs)
+
+with patch.object(Path, "read_text", read_with_bad_fixture_spec):
+    from policy.scripted import policy
+assert malformed_spec_read
+assert policy.plan_in_twin is None
+policy.ScriptedTray().load()
+"""],
+            check=True,
+        )
+
 
 class TwinTest(unittest.TestCase):
     def setUp(self):

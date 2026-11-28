@@ -25,7 +25,7 @@ from . import geom, ik, motion, perception
 
 try:
     from twin import EMPTY_GRIPPER, plan_in_twin
-except (ImportError, OSError):  # the twin is optional
+except Exception:  # optional twin setup can fail during import
     plan_in_twin, EMPTY_GRIPPER = None, 0.09
 
 try:
