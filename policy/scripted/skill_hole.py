@@ -513,9 +513,9 @@ def plan_lay_down(q0, t: dict, bore: str, fixture):
             gz = max(TABLE_Z + 0.5 * b["af"] + 0.012 - (d * reach)[2],
                      max(TABLE_Z + 0.012 - (R_lay @ p)[2] for p in _GRIPPER_PTS))
             score = math.acos(max(-1.0, min(1.0, float(u @ d)))) - 0.5 * float(h[:2] @ away) + 2.0 * shift
-            cands.append((score, R_lay, dest, gz, land))
+            cands.append((score, R_lay, dest, gz, land, h))
             break
-    for score, R_lay, dest, gz, land in sorted(cands, key=lambda c: c[0])[:6]:
+    for score, R_lay, dest, gz, land, h in sorted(cands, key=lambda c: c[0])[:6]:
         tilt = pose_path(up[-1], [dest[0], dest[1], max(lift_z, gz + 0.06)], R_lay)
         if tilt is None:
             continue
@@ -526,6 +526,7 @@ def plan_lay_down(q0, t: dict, bore: str, fixture):
         if not all(_safe(q) for q in rise):
             continue
         t["dest"] = land.tolist()
+        t["head_dir"] = float(math.atan2(h[1], h[0]))      # it falls with the head this way from the centre
         out = [(q, 0.0) for q in up + tilt + down]
         _hold(out, down[-1], SETTLE_STEPS, 0.0)
         _hold(out, down[-1], OPEN_STEPS, 1.0)
@@ -541,6 +542,16 @@ def fixture_gap(fixture, xy) -> float:
     dx, dy = xy[0] - fx, xy[1] - fy
     lx, ly = c * dx + s_ * dy, -s_ * dx + c * dy
     return math.hypot(max(abs(lx) - _HALF_FOOT[0], 0.0), max(abs(ly) - _HALF_FOOT[1], 0.0))
+
+
+def orient_by(det: dict, head_dir: float) -> dict:
+    """Make a detection's head end the one toward head_dir (known from how we laid the bolt down)."""
+    d = dict(det)
+    if abs(_wrap(d["head_yaw"] - head_dir)) > math.pi / 2:
+        d["head_yaw"] = _wrap(d["head_yaw"] + math.pi)
+        if "head_end" in d and "tail_end" in d:
+            d["head_end"], d["tail_end"] = d["tail_end"], d["head_end"]
+    return d
 
 
 class HoleRun:
@@ -645,6 +656,7 @@ class HoleRun:
             self._back_to_survey("no lay-down plan; looking again"); return
         self.push(lay)
         self.lay_xy = np.asarray(t.get("dest", t["xy"]), float)
+        self.head_dir = t.get("head_dir")
         look = inspect_path(self.p._last_q(), self.lay_xy)
         if look is not None:            # look where it should have landed, close up
             self.push([(q, 1.0) for q in look]); self.p._hold(4, 1.0)
@@ -668,6 +680,8 @@ class HoleRun:
             self.p._push(motion.joint_path(self.p._last_q(), perception.SURVEY_Q), 1.0); self.p._hold(6, 1.0)
             self.state = "resurvey"; return
         t = dict(max(near, key=lambda d: d["length"]))
+        if getattr(self, "head_dir", None) is not None:
+            t = orient_by(t, self.head_dir)
         self.say(f"laid bolt found close up at {[round(v, 3) for v in t['xy']]} (len {t['length']:.3f}, "
                  f"head {math.degrees(t['head_yaw']):.0f} deg)")
         self.det = t
@@ -705,6 +719,8 @@ class HoleRun:
         t["length"] = max(t["length"], t0.get("length", 0.0))
         self.say(f"close-up {why}: {[round(v, 3) for v in t['xy']]} len {t['length']:.3f} "
                  f"head {math.degrees(t['head_yaw']):.0f} deg (survey {math.degrees(t0['head_yaw']):.0f})")
+        if getattr(self, "head_dir", None) is not None:      # we laid it down: we know which end is the head
+            t = orient_by(t, self.head_dir)
         if not self.trust_seat:
             self.bore = bore_for(t)
         self.det = t
@@ -741,7 +757,7 @@ class HoleRun:
         widest = b["af"] if self.trust_seat else BOLTS["bore_m30"]["af"]   # untrusted size: a bigger head may come
         if w > widest + WIDE_SLACK:
             self._release_and_survey("closed wider than the head: not across the bolt; looking again"); return
-        if head is False and info["probes"] < MAX_PROBES:
+        if head is False and info["probes"] < max(MAX_PROBES, math.ceil(b["length"] / PROBE_STEP)):
             probe = plan_probe(self.p._last_q(), info)
             if probe is not None:
                 self.say("closed on the shank; probing toward the head")
