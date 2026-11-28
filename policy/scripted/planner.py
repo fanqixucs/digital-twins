@@ -361,6 +361,8 @@ def kind_scores(d: dict) -> dict[str, float]:
             nut = (1.0 if D >= 0.040 or hole < 0.25 else 0.5) * (1.0 if round_ else 0.6)
         elif 0.033 <= D < 0.036 and hole < 0.2:
             nut = 0.4
+    if washer >= 1.0 and 0.055 <= D <= 0.072 and hole < 0.30:
+        nut = max(nut, 0.4)         # the M36 nut (55 mm across flats, hole 0.18-0.27) reads close to the M33 washer
     if on_edge and bolt < 1.0:
         nut = max(nut, 0.6)
     # 38-55 mm long and thin: shorter than any lying kit bolt (the M16x50 lies 58-67 mm in the survey), as long as a
@@ -744,6 +746,34 @@ def _seat_ok(w: Want, seat: str) -> bool:
     return not w.seat.startswith("match") and w.seat == seat or w.seat.startswith("match") and seat != "tray"
 
 
+def _size_metric(d: dict, kind: str) -> float:
+    return d["length"] if kind == "bolt" else math.sqrt(max(d["length"], 1e-4) * max(d["width"], 1e-4))
+
+
+def _pair_seats(chosen: list[dict], w: Want, ev, taken: set) -> dict:
+    """"Each nut into the pocket that fits it": pair the parts and the seats by size rank, so two nuts never swap
+    pockets because one of them looks a size off. Seats: the goal picture's filled ones of that type if they are
+    exactly as many, else each part's own size seats when they differ."""
+    if not w.seat.startswith("match") or w.kind not in ("bolt", "nut"):
+        return {}
+    group = POCKETS if w.kind == "nut" else BORES
+    seats = [s_ for s_ in group if s_ not in taken]
+    if ev is not None and ev.seat_change:
+        filled = [s_ for s_ in ev.filled(group) if s_ not in taken]
+        if len(filled) == len(chosen):
+            seats = filled
+        else:
+            return {}
+    else:
+        own = sorted({seat_for(w.kind, size_of(d, w.kind)) for d in chosen}, key=group.index)
+        if len(own) != len(chosen):
+            return {}
+        seats = own
+    seats = sorted(seats, key=group.index)              # groups are listed smallest first
+    parts = sorted(chosen, key=lambda d: _size_metric(d, w.kind))
+    return {id(d): s_ for d, s_ in zip(parts, seats)}
+
+
 def _sure_kind(d: dict, w: Want) -> bool:
     """Only "every <kind>" may keep a certain-kind part the goal picture misses (a thin washer)."""
     return w.count == "all" and w.kind != "any" and kind_scores(d)[w.kind] >= 1.0
@@ -781,13 +811,21 @@ def _plan_want(w: Want, dets, fixture_pose, ev, used: set, taken: set, fallback:
                 cands = fits
         if ev is not None:
             cands = [d for d in cands if not ev.part_change(d) < STAYS or _sure_kind(d, w) or exact]
+        if ev is not None and w.select in ("small", "large", "middle") and w.kind != "any" and len(cands) < 2:
+            # "the shorter bolt" implies two bolts: a partly seen one (a few cm, no sure kind) that the goal picture
+            # moves is the other one
+            extra = [d for d in dets if id(d) not in used and d not in cands and footprint(d) > 0.02
+                     and max(kind_scores(d)[k] for k in ("bolt", "nut", "washer")) < 1.0 and ev.part_change(d) > MOVED
+                     and all(kind_scores(d)[k] <= kind_scores(d)[w.kind] for k in named - {w.kind, "any"})]
+            cands = cands + extra
         chosen = _pick(cands, w, w.kind, fixture_pose, ev, n)
         if w.count != "all" and isinstance(w.count, int) and w.count > 1:
             chosen = chosen[: w.count]
+        paired = _pair_seats(chosen, w, ev, taken) if len(chosen) > 1 else {}
         # several of the same kind: bigger first is not better in general; keep nearest-to-robot first (shorter moves)
         for d in sorted(chosen, key=lambda d: math.dist(d["xy"], (0.0, 0.0))) if len(chosen) > 1 else chosen:
             kind = w.kind if w.kind != "any" else _kind_of(d)
-            seat = _resolve_seat(w.seat, d, kind, ev, taken)
+            seat = paired.get(id(d)) or _resolve_seat(w.seat, d, kind, ev, taken)
             if seat != "tray" and seat in taken and w.on != "washer":
                 continue          # that seat is already used (placed earlier / planned above): never a second part
             used.add(id(d))
