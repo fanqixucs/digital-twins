@@ -357,6 +357,11 @@ HELD = (0.12, 0.92)       # proprio gripper after closing: ~0.07 = closed on not
 MAX_ATTEMPTS = 3
 MAX_KNOCKS = 2
 EDGE_RATIO = 0.78         # footprint short/long side: on edge 0.5-0.71 seen, a lying hex >= 0.87 (af / corners)
+# proprio gripper reading when closed across the flats of a lying nut (identical over 68 suite grasps); a nut held on
+# edge reads otherwise (fixture reps 2/4: an M30 on edge read 0.40)
+GRIP_FLAT = {"nut_m24": 0.29, "nut_m30": 0.36, "nut_m36": 0.42}
+GRIP_TOL = 0.015
+MAX_PUTDOWNS = 1
 RELOOK_IOU = 0.5          # a close-up hex fit below this: look again (from another wrist heading) before picking
 MAX_RELOOKS = 2
 
@@ -367,6 +372,7 @@ class _State:
         self.target, self.look_q, self.seat = None, None, None
         self.goal_seat, self.fixed_seat = None, False
         self.relooks = 0
+        self.putdowns = 0
         self.variant = 0                  # goal["attempt"]: 0 normal, 1 other flats, 2+ re-look pocket + slow + wiggle
 
 
@@ -478,10 +484,15 @@ def _look_and_pick(policy, obs, joints) -> None:
         if mh is not None and (m is None or mh["iou"] > m["iou"]):
             m = mh
     lying = m is not None and m["iou"] >= 0.85                 # a clean hex in the close-up: it lies flat
-    s = measure_standing(rgb, joints, st.target["xy"], _robot_mask()) if st.target["standing"] and not lying else None
-    if s is not None and s["dims"][0] > EDGE_RATIO * s["dims"][1]:
-        lying = True        # a squarish footprint: it lies flat, the hex fit was just poor (shading) - don't knock
-    if st.target["standing"] and not lying:                     # on edge: knock it flat, then back to the survey
+    s = measure_standing(rgb, joints, st.target["xy"], _robot_mask()) if not lying and st.knocks < MAX_KNOCKS else None
+    if s is not None:
+        # on edge = an elongated footprint (thickness x corners). Decided here, whatever the survey said: from the
+        # whole-table view a nut on edge can look 53 mm wide (fixture reps 2 and 4 picked one on edge and released
+        # it on edge into hex_m30)
+        edge = s["dims"][0] < EDGE_RATIO * s["dims"][1]
+    else:
+        edge = st.target["standing"] and not lying and st.knocks < MAX_KNOCKS
+    if edge:                                                    # on edge: knock it flat, then look again
         policy._say(f"pocket: nut on edge {s}; knocking it over")
         if s is None:
             s = {"xy": st.target["xy"], "axis_yaw": st.target["survey"].get("axis_yaw", 0.0) + math.pi / 2}
@@ -533,6 +544,25 @@ def _check_and_insert(policy, obs, joints) -> None:
         policy._say(f"pocket: grasp missed (gripper {grip:.2f}); attempt {st.attempts}/{MAX_ATTEMPTS}")
         _to_survey(policy, "survey" if st.attempts < MAX_ATTEMPTS else "done")
         return
+    flat = [k for k, g in GRIP_FLAT.items() if abs(grip - g) <= GRIP_TOL]
+    if st.target["kind"] not in flat:
+        if flat:          # the jaws span a flat nut of another size: trust the gripper over the close-up size
+            policy._say(f"pocket: gripper {grip:.2f} = a flat {flat[0]}, not {st.target['kind']}; using {flat[0]}")
+            st.target["kind"] = flat[0]
+        elif st.putdowns < MAX_PUTDOWNS:   # held on edge / tilted: put it down, look again (knock it flat if on edge)
+            st.putdowns += 1
+            steps = plan_putdown(policy._last_q(), st.target["kind"])
+            p = geom.gripperframe(policy._last_q())[:3, 3]
+            look = plan_look(steps[-1][0], (p[0], p[1])) if steps is not None else None
+            policy._say(f"pocket: gripper {grip:.2f} fits no flat nut ({st.target['kind']} would be "
+                        f"{GRIP_FLAT.get(st.target['kind'])}): held on edge? putting it down to look again")
+            if steps is None or look is None:
+                policy.phase = "done"; return
+            _queue(policy, steps); _queue(policy, look + _hold(look, KNOCK_SETTLE))
+            st.target.update(xy=[float(p[0]), float(p[1])], standing=True)
+            st.look_q = look[-1][0]
+            policy.skill = _look_and_pick
+            return
     st.seat = choose_seat(st.target["kind"], st.goal_seat, st.fixed_seat)
     if st.seat != st.goal_seat:
         policy._say(f"pocket: {st.target['kind']} -> {st.seat} (goal said {st.goal_seat}, "
@@ -580,6 +610,25 @@ def _finish(policy, obs, joints) -> None:
 
 
 SEAT_SKILLS = {"hex_m24": run, "hex_m30": run, "hex_m36": run}
+
+
+def plan_putdown(q0, kind: str):
+    """Set a held nut back down where it is (released low enough for any way it can hang in the jaws: its bottom at
+    most a few mm above the table even if held across its corners), open, lift to LOOK_Z."""
+    af, thick, _ = NUTS[kind]
+    corner = 2.0 * af / math.sqrt(3.0)
+    R = geom.gripperframe(q0)[:3, :3]
+    p = geom.gripperframe(q0)[:3, 3]
+    z = grasp_z(kind) + (corner - thick) + 0.004
+    d = motion.cart_path(q0, [p[0], p[1], max(z, p[2] - 0.2)], R)
+    if d is None:
+        return None
+    out = _steps(d, 0.0)
+    out += _hold(out, SETTLE) + _hold(out, OPEN_STEPS, 1.0)
+    u = motion.cart_path(out[-1][0], [p[0], p[1], LOOK_Z], R)
+    if u is None:
+        return None
+    return out + _steps(u, 1.0)
 
 
 # ------------------------------------------------------------------ pocket close-up (corrects the fixture-pose error)
@@ -666,3 +715,11 @@ def measure_pocket(rgb: np.ndarray, joints, xy_guess, flat_yaw: float, seat: str
         yaw = flat_yaw
     return {"xy": [float(x), float(y)], "flat_yaw": float(yaw), "score": float(c),
             "shift": float(math.hypot(x - gx, y - gy))}
+
+
+def pocket_det_seated(d: dict) -> bool:
+    """Review (fallback.seated) for a hex pocket: the part seen at the pocket must be a flat nut showing its bore.
+    A nut on edge (or a bolt) across the pocket shows no bore from above (fixture reps 2/4: an M30 on edge, 10 mm
+    high, was counted filled and never retried)."""
+    return d.get("hole", 0.0) >= 0.03
+
