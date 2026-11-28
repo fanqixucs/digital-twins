@@ -1,4 +1,4 @@
-# Status (Sat 28 Nov, 15:10)
+# Status (Sat 28 Nov, 15:50)
 
 **In short:** the pipeline works end to end:
 1. the organisers' data trains on Modal
@@ -22,6 +22,8 @@ Each test = the 2 public tasks × 4 seeds = **8 attempts** of 60 s each, in the 
 | stage 1 | 1,500 steps on the real data (H100, 10 min) | 0 / 8 attempts | Moves toward the fixture, ignores where the parts are |
 | stage 2 | +3,000 steps on top of stage 1 (20 min) | 0 / 8 attempts | Same; bumps the fixture less (155 N vs 190 N) |
 | stage 3a | +1,500 steps from stage 2 on **sim tray v2 only** (10 min) | 0 / 4 tray attempts | **Now goes to the actual part within 2 s** (2–11 cm sideways, was 24–44 cm) and tries to grasp, but misses; then presses into the tray/fixture (204–342 N) |
+| **clean1** | from stage 3a; **82 clean real** episodes (8 bad ones removed: 33, 42, 46, 48, 51, 56, 66, 88, 0-based) **+ 258 sim tray** (`rc-sim-002-tray`, `rc-sim-003-tray`); B200 | training → sim test | A/B: real + sim |
+| **clean-real** | from the SmolVLA base; the **same 82 clean real** episodes, **no sim**; B200 | training → sim test | A/B: real only |
 
 Timing is fine: ~0.2 s per call, ~23 s of the 60 s `/act` budget per attempt.
 
@@ -29,9 +31,10 @@ Timing is fine: ~0.2 s per call, ~23 s of the 60 s `/act` budget per attempt.
 All in the HF org [digital-twins-rc](https://huggingface.co/organizations/digital-twins-rc) (private) unless noted.
 | Dataset | What | Status | Used by |
 |---|---|---|---|
-| `w3joe/reality-check-dataset@v3.0` (public, organisers) | 90 real-arm demos, 3 tasks | ✅ current | stage 1, stage 2 |
-| `rc-sim-demos-tray-v2` | 50 sim tray demos (20 bolt, 30 washer), **new engine** f864e36, all 4 rooms | ✅ **current sim data** | stage 3a (training now) |
-| `rc-sim-demos-tray` | 33 sim tray demos on the **old** engine (wrist view rotated 157.5°) | ❌ **deprecated, don't train on it** | (none) |
+| `w3joe/reality-check-dataset@v3.0` (public, organisers) | 90 real-arm demos, 3 tasks. **Exclude 33, 42, 46, 48, 51, 56, 66, 88** (0-based; failures found by review, though labelled successes) | ✅ current (cleaned) | stage 1, 2 (uncleaned); clean1, clean-real (cleaned) |
+| `rc-sim-002-tray` (was `rc-sim-demos-tray-v2`) | 50 sim tray demos (20 bolt, 30 washer), **new engine** f864e36, all 4 rooms | ✅ current | stage 3a, clean1 |
+| `rc-sim-003-tray` | 208 sim tray demos (seeds 60–299), new engine | ✅ current | clean1 |
+| `rc-sim-001-tray-DEPRECATED-old-engine` | 33 sim tray demos on the **old** engine (wrist view rotated 157.5°) | ❌ **deprecated, don't train on it** | (none) |
 | *next from Devin* | bigger tray set (seeds 60–299), then parts spread across the table + fixture task | in progress | stage 3+ |
 
 **Why stage 1–2 scored 0** (short version): the model learned *where* parts were in the real recordings (in front of and left of
