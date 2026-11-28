@@ -296,13 +296,15 @@ class ScriptedTray(Policy):
                 self._hold(4); return
             text = (obs.get("instruction") or "").lower()
             if "tray" not in text:
-                if ("hole" in text or "bore" in text) and "bolt" in _kinds(text):
+                # bolt -> hole on its own; a combined bolt + nut / pocket instruction stays with the twin here
+                if ("hole" in text or "bore" in text) and "bolt" in _kinds(text) and "pocket" not in text \
+                        and "nut" not in text:
                     dets = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints)
                     bolts = [d for d in dets if _is_bolt(d)]
                     t = choose_target(bolts, text, "bolt", self._tray_xy()) if bolts else None
                     if t is not None:   # bolt -> its bore (size from the bolt's length, re-checked from the grip)
-                        skill_hole.run(self, {"part": t, "seat": None, "kind": "bolt"}, obs, joints, trust_seat=False)
-                        return
+                        if skill_hole.run(self, {"part": t, "seat": None, "kind": "bolt"}, obs, joints, trust_seat=False):
+                            return
                 if plan_in_twin is not None and ("hole" in text or "pocket" in text):
                     self._plan_fixture(obs, joints); return
                 self._say(f"not a tray task ({text[:60]!r}); holding still"); self.phase = "done"; return

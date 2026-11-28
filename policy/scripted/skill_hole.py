@@ -385,6 +385,19 @@ def _axis_diff(a: float, b: float) -> float:
     return min(d, math.pi - d)
 
 
+NEAR_FIXTURE = 0.03     # a detected bolt centre this close to the fixture footprint is not lying free
+_HALF_FOOT = (0.125, 0.115)
+
+
+def fixture_gap(fixture, xy) -> float:
+    """Distance from a base-frame xy point to the fixture's footprint rectangle (0 inside)."""
+    fx, fy, fyaw = fixture
+    c, s_ = math.cos(fyaw), math.sin(fyaw)
+    dx, dy = xy[0] - fx, xy[1] - fy
+    lx, ly = c * dx + s_ * dy, -s_ * dx + c * dy
+    return math.hypot(max(abs(lx) - _HALF_FOOT[0], 0.0), max(abs(ly) - _HALF_FOOT[1], 0.0))
+
+
 class HoleRun:
     """One bolt -> bore goal. States: look (close-up) -> grasp -> check (head / shank / nothing, probes) -> insert."""
 
@@ -428,16 +441,21 @@ class HoleRun:
         self.p.phase = "survey" if getattr(self.p, "n_goals", None) else "done"
         self.p.skill = None
 
-    def start(self, obs, joints):
+    def start(self, obs, joints) -> bool:
         if self._tries() >= MAX_TRIES:
-            self.say("out of tries"); self.p.phase = "done"; self.p.skill = None; return
+            self.say("out of tries"); self.p.phase = "done"; self.p.skill = None; return True
+        gap = fixture_gap(self.p.fixture, self.det["xy"])
+        if gap < NEAR_FIXTURE:     # a bolt leaning on its head against the block: not a lying bolt; decline
+            self.say(f"bolt {gap * 1000:.0f} mm from the fixture (leaning / standing?): not handled here")
+            return False
         look = inspect_path(self.p._last_q(), self.det["xy"])
         self.p.phase = "skill"; self.p.skill = self
         if look is None:
-            self._grasp(self.det); return
+            self._grasp(self.det); return True
         self.push([(q, 1.0) for q in look]); self.p._hold(4, 1.0)
         self.look_q = look[-1]
         self.state = "look"
+        return True
 
     def step(self, obs, joints, grip):
         getattr(self, "_" + self.state)(obs, joints, grip)
@@ -525,7 +543,8 @@ class HoleRun:
         self._finish()
 
 
-def run(policy, goal: dict, obs, joints, trust_seat: bool = True) -> None:
+def run(policy, goal: dict, obs, joints, trust_seat: bool = True) -> bool:
     """SEAT_SKILLS entry for bore_m16 / bore_m24 / bore_m30. goal = {part: survey detection, seat, kind, size}.
-    Queues motion on `policy` and sets policy.phase = "skill" (policy.skill = the runner)."""
-    HoleRun(policy, goal, trust_seat).start(obs, joints)
+    Queues motion on `policy` and sets policy.phase = "skill" (policy.skill = the runner). Returns False, touching
+    nothing, when it declines (a bolt against the fixture: leaning on its head, not lying) - fall back then."""
+    return HoleRun(policy, goal, trust_seat).start(obs, joints)
