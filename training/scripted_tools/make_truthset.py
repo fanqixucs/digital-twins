@@ -4,8 +4,11 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 sys.path.insert(0, sys.argv[1])
-import mujoco
-from rc_engine.tasks import make_env
+try:
+    import mujoco
+    from rc_engine.tasks import make_env
+except ImportError as exc:
+    raise SystemExit(f"This tool requires MuJoCo and the contestant-pack engine: {exc}") from exc
 out = Path(sys.argv[2]); out.mkdir(parents=True, exist_ok=True)
 def jpeg(a, q=90):
     b = io.BytesIO(); Image.fromarray(a).save(b, "JPEG", quality=q); return np.asarray(Image.open(io.BytesIO(b.getvalue())).convert("RGB"))

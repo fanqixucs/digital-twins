@@ -2,9 +2,12 @@ import glob, io, json, sys
 import numpy as np
 from PIL import Image
 sys.path.insert(0, sys.argv[1])
-import mujoco
-from rc_engine.tasks import make_env
-from rc_engine.embodiment import ARM_JOINTS
+try:
+    import mujoco
+    from rc_engine.tasks import make_env
+    from rc_engine.embodiment import ARM_JOINTS
+except ImportError as exc:
+    raise SystemExit(f"This tool requires MuJoCo and the contestant-pack engine: {exc}") from exc
 Q = [-2.907, -1.663, -1.732, -1.318, 1.571, 0.627]
 def jpeg(a, q=90):
     b = io.BytesIO(); Image.fromarray(a).save(b, "JPEG", quality=q); return np.asarray(Image.open(io.BytesIO(b.getvalue())).convert("RGB"))

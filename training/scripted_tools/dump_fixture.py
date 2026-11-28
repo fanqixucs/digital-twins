@@ -1,8 +1,11 @@
 import json, math, sys
 import numpy as np
 sys.path.insert(0, sys.argv[1])
-import mujoco
-from rc_engine.tasks import make_env
+try:
+    import mujoco
+    from rc_engine.tasks import make_env
+except ImportError as exc:
+    raise SystemExit(f"This tool requires MuJoCo and the contestant-pack engine: {exc}") from exc
 env = make_env("bolt_to_tray"); env.reset(0, options={"profile": "public"}); m, d = env.model, env.data; mujoco.mj_forward(m, d)
 fx = m.body("fixture").id
 names = {mujoco.mjtGeom(i).name for i in range(9)}

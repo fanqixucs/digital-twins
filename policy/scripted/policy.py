@@ -25,7 +25,7 @@ from . import geom, ik, motion, perception
 
 try:
     from twin import EMPTY_GRIPPER, plan_in_twin
-except Exception:  # pragma: no cover - the twin is optional
+except (ImportError, OSError):  # the twin is optional
     plan_in_twin, EMPTY_GRIPPER = None, 0.09
 
 try:
@@ -294,7 +294,7 @@ class ScriptedTray(Policy):
             if np.abs(joints - np.asarray(perception.SURVEY_Q)).max() > 0.01:
                 self._hold(4); return
             text = (obs.get("instruction") or "").lower()
-            if "tray" not in text:
+            if "tray" not in text.replace("nearer the tray", ""):
                 if plan_in_twin is not None and ("hole" in text or "pocket" in text):
                     self._plan_fixture(obs, joints); return
                 self._say(f"not a tray task ({text[:60]!r}); holding still"); self.phase = "done"; return

@@ -1,9 +1,12 @@
 import sys
 import numpy as np
 sys.path.insert(0, sys.argv[1])
-import mujoco
-from rc_engine.tasks import make_env
-from rc_engine.embodiment import ARM_JOINTS
+try:
+    import mujoco
+    from rc_engine.tasks import make_env
+    from rc_engine.embodiment import ARM_JOINTS
+except ImportError as exc:
+    raise SystemExit(f"This tool requires MuJoCo and the contestant-pack engine: {exc}") from exc
 Q = [-2.907, -1.663, -1.732, -1.318, 1.571, 0.627]
 env = make_env("bolt_to_tray"); env.reset(0, options={"profile": "public"}); m, d = env.model, env.data
 for j, qv in zip(ARM_JOINTS, Q): d.qpos[m.jnt_qposadr[m.joint(j).id]] = qv

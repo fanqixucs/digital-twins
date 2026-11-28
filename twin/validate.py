@@ -85,7 +85,10 @@ def main():
     parser.add_argument("--official-engine", action="store_true", help="Replay against the unmodified pack on PYTHONPATH")
     args = parser.parse_args()
     if args.official_engine:
-        from rc_engine.tasks import make_env as make_real_env
+        try:
+            from rc_engine.tasks import make_env as make_real_env
+        except ImportError as exc:
+            parser.error(f"--official-engine requires the contestant-pack engine on PYTHONPATH: {exc}")
     else:
         make_real_env = make_env
     times = []

@@ -1,8 +1,11 @@
 import json, math, sys
 import numpy as np
 sys.path.insert(0, sys.argv[1])
-import mujoco
-from rc_engine.tasks import make_env
+try:
+    import mujoco
+    from rc_engine.tasks import make_env
+except ImportError as exc:
+    raise SystemExit(f"This tool requires MuJoCo and the contestant-pack engine: {exc}") from exc
 G = json.load(open(sys.argv[2]))
 env = make_env("bolt_and_nut_to_fixture"); m, d = env.model, env.data
 base = m.body("base_link").id
