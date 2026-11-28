@@ -274,6 +274,27 @@ class FakeEv:
     def filled(self, seats): return [s for s in seats if self.seat_change.get(s, 0) > 0.25]
 
 
+def test_shadowed_shorter_tray_bolt_requires_a_stationary_larger_rival():
+    short, large = scene("bolt16", "bolt24")
+    sliver = dict(short, length=0.015, width=0.012)
+    ev = FakeEv(("tray",), ("bolt16",))
+    text = "Move the shorter bolt into the tray."
+    assert planner.shorter_tray_bolt_want(text, ev)
+    assert not planner.shorter_tray_bolt_want(text, FakeEv((), ("bolt16",)))
+    assert not planner.plan_goals(text, [sliver, large], FIX, evidence=ev)
+    got = planner.recover_shorter_tray_bolt([sliver, large], [short, large], FIX, ev)
+    assert [(g["part"]["label"], g["seat"]) for g in got] == [("bolt16", "tray")]
+    assert not planner.recover_shorter_tray_bolt([sliver], [short, large], FIX, ev)
+    assert not planner.recover_shorter_tray_bolt([sliver, large], [short, large], FIX,
+                                                FakeEv(("tray",), ("bolt24",)))
+    decoy = dict(short, xy=[0.85, -0.2], label="decoy")
+    assert not planner.recover_shorter_tray_bolt([sliver, large], [short, large, decoy], FIX,
+                                                FakeEv(("tray",), ("bolt16", "decoy")))
+    assert not planner.recover_shorter_tray_bolt([sliver, large], [decoy, large], FIX,
+                                                FakeEv(("tray",), ("decoy",)))
+    assert not planner.recover_shorter_tray_bolt([sliver, large], [dict(short, length=0.091), large], FIX, ev)
+
+
 P2_TEXT = "Insert the smaller bolt into the hole that matches its size, then seat the nut in the hex pocket that matches its size."
 
 
