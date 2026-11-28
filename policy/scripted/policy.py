@@ -23,6 +23,7 @@ from rc_sdk.policy import Policy
 
 from . import fallback, geom, ik, motion, perception, planner, skill_hole, skill_pocket, skill_washer
 from . import vlm_planner  # VLM goal planner hook: a no-op without /weights + GPU
+from . import goal_copy, perception_wide  # goal-copy / whole-table hook (emilija/goal-copy)
 
 try:
     from ..safety import inside, limit_step
@@ -43,6 +44,8 @@ CHUNK = 16
 MAX_GOALS = 4          # never more placements than this (a task has 1-2; "every washer" a few)
 LOOK_Z = 0.22          # gripperframe height for close-up size checks ("the smaller bolt")
 UNROTATED_MOUNT_OFFSET = 7 * math.pi / 8
+WIDE_LOOKS = 3         # goal-copy hook: wide looks (perception_wide.extra_views) per episode
+GOAL_COPY = True       # goal-copy hook: goal_copy.goal_targets when the planner finds nothing
 
 
 def _rgb(b64: str) -> np.ndarray:
@@ -182,6 +185,14 @@ class ScriptedTray(Policy):
         self.missed: list = []     # xy of missed grasps: an unordered multi-part plan tries the other part first
         self.vlm_ctx = None        # VLM hook: (step-0 views, goal views, step-0 joints)
         self.vlm_plan = None       # VLM hook: goals chosen at the first survey (False: the rule plan was kept)
+        # >>> goal-copy / whole-table hook
+        self.wide_left = WIDE_LOOKS  # extra wrist views past the survey's blind spots, per episode
+        self.wide_views = None       # [(dets, q)] being collected; the survey's first
+        self.wide_todo: list = []
+        self.wide_q = None
+        self.wide_fresh = False      # the detections in hand are a merged wide look
+        self.gc_total = None         # goal-copy: goals it found the first time it was used
+        # <<< goal-copy / whole-table hook
 
     def load(self) -> None:
         geom.G()                       # read geometry.json once
@@ -558,6 +569,73 @@ class ScriptedTray(Policy):
         self.attempts += 1
         self.phase = "check"
 
+    # >>> goal-copy / whole-table hook ------------------------------------------------------------------
+    def _wide_look(self, dets, joints, goals) -> bool:
+        """Start a wide look (extra wrist views) when the goal picture shows more than the survey explains. True if
+        started (motion queued, phase "wide")."""
+        fresh, self.wide_fresh = self.wide_fresh, False
+        if fresh or self.wide_left <= 0 or self.fixture is None or self.placed >= MAX_GOALS:
+            return False
+        done = {g["seat"] for g in self.done_goals if g.get("seat")}
+        if self.evidence is not None:
+            need = perception_wide.unexplained(self.evidence, dets, self.fixture, done)
+        else:
+            need = not goals and not self.placed
+        if not need:
+            return False
+        self.wide_left -= 1
+        self.wide_views = [(list(dets), np.asarray(joints, float))]
+        self.wide_todo = list(perception_wide.extra_views())
+        self._say(f"wide look: the goal picture is not explained by {len(dets)} survey parts; {len(self.wide_todo)} extra views")
+        if not self._wide_next():
+            self.wide_views = None
+            return False
+        self.phase = "wide"
+        return True
+
+    def _wide_next(self) -> bool:
+        while self.wide_todo:
+            q = np.asarray(self.wide_todo.pop(0), float)
+            path = motion.joint_path(self._last_q(), q)
+            if all(inside(p) for p in path):
+                self._push(path, 1.0); self._hold(SETTLE_STEPS, 1.0)
+                self.wide_q = q
+                return True
+        return False
+
+    def _wide_step(self, obs, joints) -> None:
+        if self.wide_q is not None and np.abs(joints - self.wide_q).max() > 0.01:
+            self._hold(2); return
+        dets = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints)
+        self.wide_views.append((dets, np.asarray(joints, float)))
+        if self._wide_next():
+            return
+        merged = perception_wide.merge(self.wide_views)
+        self._say(f"wide look: {[len(d) for d, _ in self.wide_views]} parts per view -> {len(merged)} merged")
+        self.wide_views, self.wide_q = None, None
+        self._push(motion.joint_path(self._last_q(), perception.SURVEY_Q), 1.0); self._hold(6, 1.0)
+        self.measured, self.wide_fresh = merged, True
+        self.phase = "survey"
+
+    def _goal_copy(self, goals, dets):
+        """The planner found nothing (instruction not understood, or no part it names moves): copy the goal picture -
+        moving parts to the seats that fill, matched by kind and size. Never a part the goal picture keeps."""
+        if goals or not GOAL_COPY or self.evidence is None or self.fixture is None or self.placed >= MAX_GOALS:
+            return goals
+        if self.gc_total is not None and self.placed >= self.gc_total:
+            return goals
+        try:
+            tg = goal_copy.goal_targets(None, self.fixture, dets, evidence=self.evidence)
+        except Exception as exc:  # goal copy is optional
+            self._say(f"goal copy failed: {exc!r}"); return goals
+        done = {g["seat"] for g in self.done_goals if g.get("seat") and g["seat"] != "tray"}
+        gc = [g for g in goal_copy.as_goals(tg) if g["seat"] not in done]
+        self._say(f"goal copy: {goal_copy.describe(tg)}")
+        if gc and self.gc_total is None:
+            self.gc_total = self.placed + len(gc)
+        return gc
+    # <<< goal-copy / whole-table hook ------------------------------------------------------------------
+
     def _step(self, obs) -> None:
         joints = self._measured_joints(obs)
         grip = float(obs["proprio"]["gripper"])
@@ -620,6 +698,8 @@ class ScriptedTray(Policy):
                                            track=self.track, refine_bores=bool(self.mount_offset))
             except Exception as exc:
                 self._say(f"planner error {exc!r}; no goals"); goals = []
+            if self._wide_look(dets, joints, goals):
+                return
             goals = self._vlm_goals(obs, text, dets, goals)            # VLM hook (no-op when Qwen is not loaded)
             if not goals and planner.shorter_tray_bolt_want(text, self.evidence):
                 local = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints, local=True, local_contrast=20)
@@ -640,6 +720,7 @@ class ScriptedTray(Policy):
             if not goals and (need_more or fixture_missing):
                 if self._try_stack_view(dets):
                     return
+            goals = self._goal_copy(goals, dets)
             if self.placed >= MAX_GOALS:
                 goals = []
             self.track = [g["part"]["xy"] for g in goals] + self.track[:6]
@@ -686,6 +767,8 @@ class ScriptedTray(Policy):
             self.measured = self.cands + [d for d in dets if all(math.dist(d["xy"], p["xy"]) > 0.028 for p in self.cands)]
             self._push(motion.joint_path(self._last_q(), perception.SURVEY_Q), 1.0); self._hold(6, 1.0)
             self.phase = "survey"
+        elif self.phase == "wide":                 # goal-copy / whole-table hook
+            self._wide_step(obs, joints)
         elif self.phase == "measure":
             after_release = self.placed > 0 and self.goal is not None and self.goal["seat"] != "tray"
             if self.look_q is not None and not perception.view_settled(joints, self.look_q, after_release):
