@@ -126,13 +126,16 @@ def seat_xy(fixture, seat: str):
 
 
 # ---------------------------------------------------------------- the phases, driven by policy.ScriptedTray
-def engage(p, obs, joints) -> None:
-    """Called at the survey pose when no skill applies or a skill gave up: start carrying the next named part."""
+def engage(p, obs, joints, goal=None) -> None:
+    """Called at the survey pose when no skill applies or a skill gave up: start carrying the next named part. With a
+    planner goal (a seat without a skill), carry that goal's part to that seat instead of re-reading the instruction."""
     from .policy import _rgb
     fb = getattr(p, "fb", None)
     if fb is None:
         fb = p.fb = {"jobs": parse(obs.get("instruction") or ""), "tries": 0}
         p._say(f"fallback: named parts {fb['jobs']}")
+    if goal is not None:
+        _engage_goal(p, joints, goal); return
     if p.fixture is None or int(obs.get("step") or 0) > 1200 - MIN_STEPS_LEFT:
         p.phase = "done"; return
     dets = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints)
@@ -156,6 +159,19 @@ def engage(p, obs, joints) -> None:
         else:
             p._say(f"fallback: skip {job} ({'ambiguous / not seen' if det is None else 'no plan'})")
         fb["jobs"].pop(0); fb["tries"] = 0
+    p.phase = "done"
+
+
+def _engage_goal(p, joints, goal) -> None:
+    fb, seat, det = p.fb, goal["seat"], goal["part"]
+    tries = fb.setdefault("goal_tries", {}).get(seat, 0)
+    fb["goal"], p.target, fb["seat"] = goal, det, seat
+    if p.fixture is not None and tries < MAX_TRIES and math.dist(det["xy"], seat_xy(p.fixture, seat)) >= LEAVE_NEAR \
+            and p._plan_pick(joints):
+        fb["goal_tries"][seat] = tries + 1
+        p._say(f"fallback: planner goal {goal['kind']} at {np.round(det['xy'], 3).tolist()} -> {seat} (try {tries + 1})")
+        p.phase = "fb_check"; return
+    p._say(f"fallback: planner goal -> {seat}: no more tries / no plan")
     p.phase = "done"
 
 
@@ -193,7 +209,10 @@ def step(p, obs, joints) -> None:
     if p.phase == "fb_check":
         if HELD[0] < grip < HELD[1] and _place(p):
             p._say(f"fallback: holding (gripper {grip:.2f}); releasing over {p.fb['seat']}")
-            p.fb["jobs"].pop(0); p.fb["tries"] = 0
+            if p.fb.get("goal") is not None:          # a planner goal: count it and hand back to the planner
+                p.placed += 1; p.fb["goal"] = None; p.fb["to_planner"] = True
+            else:
+                p.fb["jobs"].pop(0); p.fb["tries"] = 0
         else:
             p._say(f"fallback: grasp missed (gripper {grip:.2f})")
             p.blocked = grip >= HELD[1]
@@ -202,4 +221,6 @@ def step(p, obs, joints) -> None:
     elif p.phase == "fb_survey":
         if np.abs(joints - np.asarray(perception.SURVEY_Q)).max() > 0.01:
             p._hold(4); return
-        engage(p, obs, joints)
+        if p.fb.pop("to_planner", False):
+            p.phase = "survey"; return
+        engage(p, obs, joints, p.fb.get("goal"))

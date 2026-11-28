@@ -320,7 +320,7 @@ class ScriptedTray(Policy):
             skill(self, goal, obs, joints); return
         if plan_in_twin is not None and {(g["kind"], g["seat"]) for g in goals} <= self.TWIN_GOALS:
             self._plan_fixture(obs, joints); return
-        self._say(f"no skill for {goal['seat']}"); fallback.engage(self, obs, joints)
+        self._say(f"no skill for {goal['seat']}"); fallback.engage(self, obs, joints, goal)
 
     def _plan_fixture(self, obs, joints) -> None:
         dets = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints)
