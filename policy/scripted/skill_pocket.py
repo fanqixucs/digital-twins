@@ -465,7 +465,7 @@ def _look_pocket_and_insert(policy, obs, joints) -> None:
         policy._hold(3); return
     sx, sy, flat, _, _ = seat_pose(policy.fixture, st.seat)
     m = measure_pocket(_rgb(obs), joints, (sx, sy), flat, st.seat)
-    ok = m is not None and m["score"] < POCKET_MAX_COST and m["shift"] < POCKET_MAX_SHIFT
+    ok = m is not None and m["score"] < POCKET_MAX_COST and POCKET_MIN_SHIFT < m["shift"] < POCKET_MAX_SHIFT
     policy._say(f"pocket: {st.seat} close-up {None if m is None else _fmt(m)} -> {'use' if ok else 'ignore'}")
     _insert(policy, st, m["xy"] if ok else None)
 
@@ -491,8 +491,9 @@ SEAT_SKILLS = {"hex_m24": run, "hex_m30": run, "hex_m36": run}
 
 
 # ------------------------------------------------------------------ pocket close-up (corrects the fixture-pose error)
-POCKET_LOOK = False        # measured: seat xy 3.0 -> 0.8 mm, but finish quality did not improve (the nut's offset in the
-                           # grasp and its drop decide where it settles; the episode ends 6 steps after release)
+POCKET_LOOK = True         # seat xy error 3.0 -> 0.8 mm (median); it saves the nut from landing on the lead-in when the
+                           # fixture fit is off (rotated fixture, h04 s4), but small corrections did not raise quality
+POCKET_MIN_SHIFT = 0.002   # so only a correction bigger than this replaces the fixture estimate
 POCKET_MAX_SHIFT = 0.008   # a fit further than this from the fixture estimate is not trusted
 POCKET_MAX_COST = 2.5      # mean edge distance (px) of a trusted fit
 
