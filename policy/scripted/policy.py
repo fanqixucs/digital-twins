@@ -88,7 +88,7 @@ def _is_bolt(d):
 
 def _pocket_only(text: str) -> bool:
     """A nut-to-hex-pocket instruction with no bolt / hole / washer goal in it."""
-    return "nut" in text and "pocket" in text and not any(w in text for w in ("bolt", "screw", "hole", "washer", "tray"))
+    return "nut" in text and ("pocket" in text or "hex" in text or "fixture" in text) and not any(w in text for w in ("bolt", "screw", "hole", "washer", "tray"))
 
 
 def fixture_parts(dets: list[dict]) -> list[dict] | None:
@@ -313,8 +313,11 @@ class ScriptedTray(Policy):
     def _pocket_pick(self, obs, joints) -> None:
         if np.abs(joints - self.look_q).max() > 0.01:
             self._hold(3); return
-        if self.target.get("standing"):        # on edge: knock it flat, then start over from the survey
-            m = skill_pocket.measure_standing(_rgb(obs["images"]["wrist"]), joints, self.target["xy"], perception._robot_mask())
+        rgb = _rgb(obs["images"]["wrist"])
+        m = skill_pocket.measure_nut(rgb, joints, self.target["xy"], perception._robot_mask())
+        lying = m is not None and m["iou"] >= 0.85          # a clean hex in the close-up: it lies flat
+        if self.target.get("standing") and not lying:      # on edge: knock it flat, then start over from the survey
+            m = skill_pocket.measure_standing(rgb, joints, self.target["xy"], perception._robot_mask())
             self._say(f"pocket: nut on edge {m}; knocking it over")
             if m is None:
                 m = {"xy": self.target["xy"], "axis_yaw": self.target["survey"]["axis_yaw"] + math.pi / 2}
@@ -326,7 +329,6 @@ class ScriptedTray(Policy):
             self._push(motion.joint_path(self._last_q(), perception.SURVEY_Q), 1.0); self._hold(6, 1.0)
             self.phase = "survey"
             return
-        m = skill_pocket.measure_nut(_rgb(obs["images"]["wrist"]), joints, self.target["xy"], perception._robot_mask())
         self._say(f"pocket: close-up {None if m is None else {k: (round(v, 4) if isinstance(v, float) else v) for k, v in m.items()}}")
         if m is None or m["iou"] < 0.5:     # fall back on the survey estimate (rough yaw, M30)
             m = {"xy": self.target["xy"], "flat_yaw": self.target["flat_yaw"], "kind": "nut_m30"}
