@@ -21,6 +21,7 @@ import cv2
 import numpy as np
 
 from . import geom, ik, motion
+from .seat_refine import refine_seat
 from .skill_pocket import _queue, _rgb, _to_survey, look_target, part_mask, plan_look, seat_pose, tool_yaw
 
 TABLE_Z = -0.187
@@ -35,6 +36,8 @@ CARRY_Z = 0.15
 RELEASE_GAP = 0.003       # washer bottom this far above the block top when we let go
 OVER_TIP = 0.008          # washer bottom this far below a standing bolt's tip when we let go
 BOLT_LOOK_DIST = 0.22     # camera -> bolt tip
+SEAT_LOOK_DIST, SEAT_PIXEL = 0.20, (320, 100)   # bore close-up (seat_refine's intended view)
+MAX_SEAT_FIX = 0.012      # trust a measured bore centre this close to the fixture-fit prior
 HELD = (0.12, 0.92)
 MAX_ATTEMPTS = 3
 CLOSE_STEPS, OPEN_STEPS, SETTLE = 16, 10, 6
@@ -257,6 +260,7 @@ class _State:
         self.episode, self.attempts = episode, 0
         self.goal, self.washer, self.bolt, self.bolt_xy, self.look_q, self.size = None, None, None, None, None, 33
         self.alts, self.tried = [], []
+        self.seat_xy = {}
 
 
 def _state(policy) -> _State:
@@ -290,7 +294,43 @@ def run(policy, goal: dict, obs, joints):
             st.bolt = {"size": size, "survey": list(on["xy"]), "looks": 0}
             st.bolt_xy = None
             return _look_bolt(policy, list(on["xy"]))
+    elif goal["seat"] not in st.seat_xy:
+        return _look_seat(policy, goal["seat"])
     return _look_washer(policy)
+
+
+def _look_seat(policy, seat):
+    st = _state(policy)
+    sx, sy, _yaw, top_z, _floor = seat_pose(policy.fixture, seat)
+    p, R = look_target([sx, sy], tool_yaw(policy._last_q()), top_z, dist=SEAT_LOOK_DIST, pixel=SEAT_PIXEL)
+    a = motion.move_to(policy._last_q(), p, R)
+    if a is None:
+        st.seat_xy[seat] = [sx, sy]
+        return _look_washer(policy)
+    steps = _steps(a, 1.0)
+    steps += _hold(steps, 6)
+    _queue(policy, steps)
+    st.look_q = steps[-1][0]
+    policy.skill, policy.phase = _measure_seat, "skill"
+    return None
+
+
+def _measure_seat(policy, obs, joints):
+    st = _state(policy)
+    if np.abs(np.asarray(joints) - st.look_q).max() > 0.01:
+        policy._hold(3); return
+    seat = st.goal["seat"]
+    sx, sy, *_ = seat_pose(policy.fixture, seat)
+    try:
+        m = refine_seat(_rgb(obs), joints, seat, tuple(policy.fixture))
+    except Exception:       # the measurement must never stop the skill
+        m = None
+    ok = m is not None and math.hypot(m[0] - sx, m[1] - sy) < MAX_SEAT_FIX
+    st.seat_xy[seat] = [float(m[0]), float(m[1])] if ok else [sx, sy]
+    policy._say(f"washer: {seat} close-up {None if m is None else [round(float(v), 4) for v in m[:2]]} "
+                f"(fixture fit {[round(sx, 4), round(sy, 4)]}){'' if ok else ' - using the fit'}")
+    if _look_washer(policy) is False:
+        policy.phase = "done"
 
 
 def _look_bolt(policy, xy):
@@ -366,6 +406,8 @@ def _measure_and_pick(policy, obs, joints):
         if _look_washer(policy) is False:
             policy.phase = "done"
         return
+    if not ok and m is not None and m["ring"] and m["size"] not in _fits(st):
+        policy._say(f"washer: only an M{m['size']} washer found; holding"); policy.phase = "done"; return
     if m is not None and m["off"] < 0.04:
         st.washer["xy"], st.size = m["xy"], m["size"]
     else:
@@ -391,7 +433,7 @@ def _check_and_place(policy, obs, joints):
         xy, bottom = st.bolt_xy, TABLE_Z + hh + L - OVER_TIP
     else:
         sx, sy, _yaw, top_z, _floor = seat_pose(policy.fixture, seat)
-        xy, bottom = [sx, sy], top_z + RELEASE_GAP
+        xy, bottom = st.seat_xy.get(seat, [sx, sy]), top_z + RELEASE_GAP
     steps = plan_place(policy._last_q(), xy, bottom, st.size)
     policy._say(f"washer: holding M{st.size} (gripper {grip:.2f}); place at {[round(v, 4) for v in xy]} "
                 f"bottom {bottom:.3f}: {None if steps is None else len(steps)} steps")
