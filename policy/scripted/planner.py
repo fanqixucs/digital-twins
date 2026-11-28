@@ -393,6 +393,31 @@ def _metric(d: dict, kind: str) -> float:
 
 
 # ------------------------------------------------------------------ 2. goal images
+def _side_offset(cam, rgb: np.ndarray, fixture_pose, span: int = 14) -> tuple[float, float]:
+    """Pixel shift of a side camera from its nominal pose (episodes jitter it +-1.5 cm / 1.5 deg, the eval profile
+    more): slide the fixture's projected silhouette (pose from the wrist fit, which is exact) over the cyan pixels."""
+    import cv2
+    from . import perception
+    T, f = cam
+    S = perception.SCALE
+    obs = cv2.resize(perception.cyan_mask(rgb), None, fx=S, fy=S, interpolation=cv2.INTER_NEAREST)
+    model = perception._shape_mask(T, f, tuple(fixture_pose), obs.shape)
+    if model.sum() < 20 or obs.sum() < 20:
+        return (0.0, 0.0)
+    best, arg = -1.0, (0, 0)
+    H, W = obs.shape
+    for dy in range(-span, span + 1):
+        for dx in range(-span, span + 1):
+            sh = np.zeros_like(model)
+            ys, yd = (slice(max(0, -dy), H - max(0, dy)), slice(max(0, dy), H - max(0, -dy)))
+            xs, xd = (slice(max(0, -dx), W - max(0, dx)), slice(max(0, dx), W - max(0, -dx)))
+            sh[yd, xd] = model[ys, xs]
+            inter = float((sh & obs).sum()); uni = float((sh | obs).sum()) or 1.0
+            if inter / uni > best:
+                best, arg = inter / uni, (dx, dy)
+    return (arg[0] / S, arg[1] / S)
+
+
 def seat_world(fixture_pose, seat: str) -> tuple[float, float, float]:
     from . import geom
     s = geom.G()["seats_in_fixture_frame"][seat]
@@ -409,6 +434,8 @@ class GoalEvidence:
     cams: dict[str, tuple[np.ndarray, float]]
     fixture_pose: tuple | None = None
     seat_change: dict[str, float] = field(default_factory=dict)
+    offsets: dict[str, tuple[float, float]] = field(default_factory=dict)   # side-camera jitter, pixels
+    dark: dict[str, np.ndarray] = field(default_factory=dict)               # robot / shadow pixels (step 0)
 
     @classmethod
     def from_images(cls, cur: dict[str, np.ndarray], goal: dict[str, np.ndarray], joint_pos, fixture_pose=None):
@@ -427,6 +454,15 @@ class GoalEvidence:
             T = geom.wrist_camera(joint_pos) if name == "wrist" else geom.side_camera(name)
             cams[name] = (T, geom.focal(name))
         ev = cls(masks, cams, fixture_pose)
+        for name in masks:
+            ev.dark[name] = np.asarray(cur[name]).max(axis=2) < 60
+        if fixture_pose is not None:
+            for name in ("left", "right"):
+                if name in cams:
+                    try:
+                        ev.offsets[name] = _side_offset(cams[name], np.asarray(cur[name]), fixture_pose)
+                    except Exception:  # pragma: no cover
+                        pass
         if fixture_pose is not None:
             ev.seat_change = {s: ev.change_at(seat_world(fixture_pose, s), 0.018 if s != "tray" else 0.04)
                               for s in (*BORES, *POCKETS, "tray")}
@@ -442,6 +478,8 @@ class GoalEvidence:
             if depth[0] <= 0:
                 continue
             u, v = uv[0]
+            du, dv = self.offsets.get(name, (0.0, 0.0))
+            u, v = u + du, v + dv
             r = max(4.0, f * radius / depth[0])
             if not (r <= u < 640 - r and r <= v < 360 - r):
                 continue
@@ -451,6 +489,9 @@ class GoalEvidence:
             y0, y1, x0, x1 = int(v - r), int(v + r) + 1, int(u - r), int(u + r) + 1
             yy, xx = np.mgrid[y0:y1, x0:x1]
             disc = (yy - v) ** 2 + (xx - u) ** 2 <= r * r
+            dk = self.dark.get(name)
+            if dk is not None and float(dk[y0:y1, x0:x1][disc].mean()) > 0.5:
+                continue                              # the arm (black) hides the spot in this camera
             best.append((name == "wrist", float(m[y0:y1, x0:x1][disc].mean())))
         if not best:
             return float("nan")
