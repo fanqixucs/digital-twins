@@ -103,8 +103,8 @@ def pick(dets, job, anchors) -> dict | None:
 
 def seat_for(job, det) -> str:
     """The seat id the named part belongs in: the tray, or the hole / pocket for its named or measured size. When the
-    measured footprint is no clear match (an on-edge or half-hidden part), the seat kind: the middle of those seats,
-    which is progress toward whichever one is right."""
+    measured footprint is no clear match (an on-edge or half-hidden part), the smallest seat of that kind: still
+    progress toward the right one, and a part that belongs elsewhere cannot drop into it (a wrong seat voids progress)."""
     dest = job["dest"] or {"bolt": "hole", "nut": "pocket", "washer": "tray"}[job["kind"]]
     if dest == "tray":
         return "tray"
@@ -115,14 +115,12 @@ def seat_for(job, det) -> str:
         return by_size[min(by_size, key=lambda n: abs(n - job["size"]))]
     table = LENGTH[job["kind"]]
     size = min((n for n in by_size if n in table), key=lambda n: abs(table[n] - det["length"]))
-    return by_size[size] if abs(det["length"] - table[size]) <= SEAT_TOL * table[size] else kind
+    return by_size[size if abs(det["length"] - table[size]) <= SEAT_TOL * table[size] else min(by_size)]
 
 
 def seat_xy(fixture, seat: str):
     fx, fy, fyaw = fixture
-    seats = geom.G()["seats_in_fixture_frame"]
-    pts = [v["local_xy"] for s, v in seats.items() if s == seat or v["kind"] == seat]
-    lx, ly = np.mean(pts, axis=0)
+    lx, ly = geom.G()["seats_in_fixture_frame"][seat]["local_xy"]
     c, s = math.cos(fyaw), math.sin(fyaw)
     return fx + c * lx - s * ly, fy + s * lx + c * ly
 

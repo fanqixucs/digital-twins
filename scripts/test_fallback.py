@@ -42,7 +42,7 @@ class Pick(unittest.TestCase):
         self.assertEqual(fb.seat_for({"kind": "nut", "size": None, "qual": None, "dest": "pocket"}, NUT([0, 0], 0.052)), "hex_m30")
         self.assertEqual(fb.seat_for({"kind": "nut", "size": 24, "qual": None, "dest": None}, NUT([0, 0], 0.052)), "hex_m24")
         self.assertEqual(fb.seat_for({"kind": "washer", "size": None, "qual": None, "dest": "tray"}, NUT([0, 0], 0.06)), "tray")
-        self.assertEqual(fb.seat_for({"kind": "nut", "size": None, "qual": None, "dest": "pocket"}, NUT([0, 0], 0.034)), "hex_pocket")
+        self.assertEqual(fb.seat_for({"kind": "nut", "size": None, "qual": None, "dest": "pocket"}, NUT([0, 0], 0.034)), "hex_m24")
 
 
 if __name__ == "__main__":
