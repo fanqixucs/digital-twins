@@ -185,6 +185,7 @@ class ScriptedTray(Policy):
         self.target = None
         self.attempts = 0
         self.blocked = False
+        self.leaning_pick = False
         self.todo = None
         self.segments = []
         self.looks = []
@@ -286,14 +287,26 @@ class ScriptedTray(Policy):
     def _plan_pick(self, joints) -> bool:
         t = self.target
         yaw0 = _tool_yaw(self._last_q())
+        x, y = t["xy"]
+        axis_yaw = t["axis_yaw"]
+        self.leaning_pick = (t.get("cut", False) and t["hole"] <= 0.05
+                             and t["length"] >= 0.104 and skill_hole.fixture_gap(self.fixture, t["xy"]) < 0.075)
+        if self.leaning_pick:
+            # For a bolt leaning against the fixture, project the head and shank at different heights.
+            camera, focal = geom.wrist_camera(joints), geom.focal("wrist")
+            ends = np.asarray([t["head_end"], t["tail_end"]])
+            uv, _ = geom.project(camera, focal, np.c_[ends, np.full(2, perception.TABLE_Z + 0.01)])
+            head = geom.to_plane(camera, focal, uv[:1], perception.TABLE_Z + 0.020)[0]
+            tail = geom.to_plane(camera, focal, uv[1:], perception.TABLE_Z + 0.110)[0]
+            axis_yaw = math.atan2(tail[1] - head[1], tail[0] - head[0])
+            x, y = geom.to_plane(camera, focal, [t["uv"]], perception.TABLE_Z + 0.045)[0, :2]
         if "hole" in t and t["hole"] > 0.15:      # washer: any heading
             yaw = _near(yaw0, yaw0)
         else:                                      # bolt: fingers across its long axis
-            yaw = _near(t["axis_yaw"] + math.pi / 2, yaw0)
+            yaw = _near(axis_yaw + math.pi / 2, yaw0)
         R = ik.rot_topdown(yaw)
-        x, y = t["xy"]
         z = GRASP_Z_WASHER if t["hole"] > 0.27 or (t["hole"] > 0.03 and t["length"] < 0.08) else GRASP_Z
-        if self.blocked:                           # last try never closed: something (a standing bolt) was in the way
+        if self.blocked or self.leaning_pick:      # keep clear of a standing or leaning bolt
             z = GRASP_Z_HIGH
         q = self._last_q()
         a = motion.move_to(q, [x, y, CARRY_Z], R)
@@ -581,8 +594,15 @@ class ScriptedTray(Policy):
                 return
             self.measured = self.cands
             self.phase = "survey"
-        elif self.phase == "check":
+        elif self.phase in ("check", "check_lift"):
             if HELD[0] < grip < HELD[1]:
+                if self.leaning_pick and self.phase == "check":
+                    q = self._last_q()
+                    up = motion.cart_path(q, list(geom.gripperframe(q)[:2, 3]) + [CARRY_Z], self.grasp_R)
+                    if up is not None:
+                        self._push(up, 0.0); self._hold(4, 0.0)
+                        self.phase = "check_lift"
+                        return
                 self._say(f"grasp ok (gripper {grip:.2f}); placing")
                 if not self._plan_place():
                     self._say("place plan failed"); self.phase = "done"; return
