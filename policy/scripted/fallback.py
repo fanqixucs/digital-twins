@@ -261,6 +261,10 @@ def _review(p, obs, joints) -> None:
     elif step <= RETRY_UNTIL and fb["rounds"] < MAX_ROUNDS:
         fb["rounds"] += 1
         p.placed = max(0, min(placed, n - len(missing))) if seats else placed
+        # a goal whose seat the check found empty must be planned again: drop it from the planner's done list
+        if missing and getattr(p, "done_goals", None):
+            p.done_goals = [g for g in p.done_goals if g.get("seat") not in missing]
+            p.goal = None
         if n and p.todo is not None:                 # the tray path pops one entry per placement
             p.todo = ["planned"] * max(1, n - p.placed)
         _cap_tries(p, 3)
