@@ -1,4 +1,4 @@
-# Status (Sat 28 Nov, 18:50)
+# Status (Sat 28 Nov, 19:55)
 
 ## Where we are
 - **Best leaderboard score: 13.00** (run #124, scripted policy).
@@ -9,25 +9,22 @@
 - **Everything is on `main`.** `main` = branch `emilija/scripted` + Mani's run-124 fixes (PR #5). `manifest.json` points at `policy.scripted.policy:ScriptedTray`.
 - **Why 13 and not more:** hidden tasks are 75% of the score, and most of them need **holes and hex pockets**, not the tray. That's the gap we're closing now.
 
-## Local tests on hidden-style tray tasks (we wrote 4 tasks like the hidden ones; 4 seeds each)
-| Task | Result |
-|---|---|
-| nut → tray | **4/4** (~100 pts) |
-| bolt + washer → tray | **4/4** (~90 pts) |
-| larger bolt → tray (smaller one is a decoy) | 2/4 |
-| smaller bolt → tray (larger one is a decoy) | **0/4**, being fixed now |
-
-## In progress right now (in parallel)
-| Stream | What | Branch |
+## Now on `main` (Sat 19:55): planner + hole skill + pocket skill
+Local judged-settings tests, 4 seeds each (`main` before this → now):
+| Task | Before | Now |
 |---|---|---|
-| Bolt → hole skill | pick a lying bolt, stand it head-up, lower it into the right bore | `emilija/skill-hole` |
-| Nut → pocket skill | close-up look at the nut, line up its flats with the hex pocket, drop it in | `emilija/skill-pocket` |
-| Goal planner | instruction + goal images → which part goes to which seat; never touch decoys | `emilija/skill-planner` |
-| Tray fixes | smaller/larger bolt choice among decoys | `emilija/scripted` |
-| Devin | digital twin of the fixture task (`twin/`), used now as the fallback for holes/pockets | `rc-sim-demos` `devin/twin` |
-| Organisers' policy | asked the organisers whether we may build on their Apache-2.0 policy (`w3joe/rc-qwen-visionik-policy`); a copy is being prepared for a fast switch if they say yes | not in repo yet |
+| bolt → tray (public) | 3/4 | 3/4 (seed 0 = leaning bolt, known) |
+| bolt + nut → fixture (public) | ~1 pt | **24 pts** (1 full success, partials) |
+| nut → hex pocket, M24 / M30 / M36 | 0 | **12/12** (94–97 pts avg) |
+| bolt → bore, M16 / M24 / M30, + decoy case | 0 | **12/16** (61–83 pts avg) |
+| smaller / larger bolt → tray | 0/4, 2/4 | 3/4, 3/4 |
+| nut → tray, bolt + washer → tray | 4/4, 4/4 | 4/4, 3/4 |
 
-Each skill gets merged into `main` once it passes locally **and** `bolt_to_tray` still scores 4/4.
+- `policy/scripted/planner.py`: instruction + goal images → goals (seat per part; parts that don't move in the goal images are decoys and are never touched).
+- `skill_hole.py` (bolt head-up into its bore; checks bolt size from the grip, never inserts a decoy) and `skill_pocket.py` (close-up hex fit, flats aligned within 1°), registered per seat in `ScriptedTray.SEAT_SKILLS`.
+- Bolt sizes are measured close up before "smaller/larger" choices.
+- Hidden-style test suite + runner (Devin S1): `eval/hidden_suite/`, `training/scripts/scripted_eval.py` (local or Modal).
+- Devin's sessions (S2 fallback, S3 standing bolts, S4 speed, S5 twin fallback) work in `emilija-tashevska/rc-sim-demos` against `dt/main` (= this `main`); Emilija merges them here after testing.
 
 ## How the scripted policy works
 1. **Fixture:** found with the wrist camera at the start pose (median error 3.6 mm / 0.6°).
