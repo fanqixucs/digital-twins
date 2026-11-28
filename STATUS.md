@@ -1,4 +1,4 @@
-# Status (Sat 28 Nov, 14:45)
+# Status (Sat 28 Nov, 15:00)
 
 **In short:** the pipeline works end to end:
 1. the organisers' data trains on Modal
@@ -21,8 +21,22 @@ Each test = the 2 public tasks × 4 seeds = **8 attempts** of 60 s each, in the 
 |---|---|---|---|
 | stage 1 | 1,500 steps on the real data (H100, 10 min) | 0 / 8 attempts | Moves toward the fixture, ignores where the parts are |
 | stage 2 | +3,000 steps on top of stage 1 (20 min) | 0 / 8 attempts | Same; bumps the fixture less (155 N vs 190 N) |
+| stage 3a | +1,500 steps from stage 2 on **sim tray v2 only** | running | Does the arm now reach the actual parts? |
 
 Timing is fine: ~0.2 s per call, ~23 s of the 60 s `/act` budget per attempt.
+
+## Training data (which dataset is current)
+All in the HF org [digital-twins-rc](https://huggingface.co/organizations/digital-twins-rc) (private) unless noted.
+| Dataset | What | Status | Used by |
+|---|---|---|---|
+| `w3joe/reality-check-dataset@v3.0` (public, organisers) | 90 real-arm demos, 3 tasks | ✅ current | stage 1, stage 2 |
+| `rc-sim-demos-tray-v2` | 50 sim tray demos (20 bolt, 30 washer), **new engine** f864e36, all 4 rooms | ✅ **current sim data** | stage 3a (training now) |
+| `rc-sim-demos-tray` | 33 sim tray demos on the **old** engine (wrist view rotated 157.5°) | ❌ **deprecated, don't train on it** | (none) |
+| *next from Devin* | bigger tray set (seeds 60–299), then parts spread across the table + fixture task | in progress | stage 3+ |
+
+**Why stage 1–2 scored 0** (short version): the model learned *where* parts were in the real recordings (in front of and left of
+the fixture), but the sim places them on the other side, so the arm reaches for an empty spot and closes on air. The sim
+data is meant to fix that. Stage 3a tests it on the tray task.
 
 ## Who's doing what
 | Who | On |
