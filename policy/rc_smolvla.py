@@ -33,6 +33,11 @@ from PIL import Image
 from rc_sdk.contract import MAX_JOINT_DELTA
 from rc_sdk.policy import Policy
 
+try:  # the safety layer lives next to this file; works both as a package and with policy/ on sys.path
+    from .safety import limit_step
+except ImportError:  # pragma: no cover
+    from safety import limit_step
+
 # Must match RENAME in training/scripts/modal_train.py: dataset camera -> SmolVLA slot.
 CAMERA_SLOTS = {
     "left": "observation.images.camera1",
@@ -75,6 +80,9 @@ def _make_chunk(predicted: np.ndarray, target: np.ndarray, limit: int) -> list[d
             break
         absolute = np.clip(row[:6], -JOINT_LIMITS, JOINT_LIMITS)
         delta = np.clip(absolute - target, -MAX_JOINT_DELTA, MAX_JOINT_DELTA)
+        delta, ok = limit_step(target, delta)  # flange <= 0.45 m/s; never leave the safety box / J1, J3 ranges
+        if not ok:
+            break                              # end the chunk here; the next call re-plans from the measured joints
         target = target + delta
         actions.append(_joint_delta(delta, float(np.clip(row[6], 0.0, 1.0))))
     return actions

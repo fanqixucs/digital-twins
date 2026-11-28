@@ -12,6 +12,11 @@ from policy.rc_smolvla import JOINT_LIMITS, RCSmolVLA
 
 class RCSmolVLATest(unittest.TestCase):
     def setUp(self):
+        # These tests cover chunking / re-planning / validation logic, so the safety layer is switched off here;
+        # SafetyLayerTest below covers it.
+        unsafe = patch("policy.rc_smolvla.limit_step", side_effect=lambda q, d: (np.asarray(d, dtype=float), True))
+        unsafe.start()
+        self.addCleanup(unsafe.stop)
         with patch.dict(os.environ, {"RC_ACTIONS_PER_CALL": "10"}):
             self.policy = RCSmolVLA()
         self.policy.policy = Mock()
@@ -92,3 +97,35 @@ class RCSmolVLATest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SafetyLayerTest(unittest.TestCase):
+    """policy/safety.py keeps steps inside contestants/SAFETY.md (protective stops end a repetition)."""
+
+    def setUp(self):
+        from policy import safety
+        self.s = safety
+        self.home = np.array(safety.HOME_Q)
+
+    def test_home_is_inside_and_flange_speed_is_capped(self):
+        self.assertTrue(self.s.inside(self.home))
+        delta, ok = self.s.limit_step(self.home, [0.05] * 6)
+        speed = np.linalg.norm(self.s.flange(self.home + delta) - self.s.flange(self.home)) / self.s.DT
+        self.assertTrue(ok)
+        self.assertLessEqual(speed, self.s.MAX_FLANGE_SPEED + 1e-9)
+
+    def test_refuses_stepping_out_of_a_joint_range_but_allows_stepping_back(self):
+        import math
+        q = self.home.copy()
+        q[2] = self.s.J3_RANGE[1] - math.radians(4.0)       # elbow 4 deg inside its -30 deg limit
+        self.assertFalse(self.s.limit_step(q, [0, 0, 0.05, 0, 0, 0])[1])
+        self.assertTrue(self.s.limit_step(q, [0, 0, -0.05, 0, 0, 0])[1])
+
+    def test_policy_chunk_stays_under_the_stop_speed(self):
+        from policy.rc_smolvla import _make_chunk
+        rows = np.array([[*(self.home + 0.05 * (k + 1)), 1.0] for k in range(10)])
+        target = self.home.copy()
+        for action in _make_chunk(rows, self.home.copy(), 10):
+            nxt = target + np.array(action["values"])
+            self.assertLessEqual(np.linalg.norm(self.s.flange(nxt) - self.s.flange(target)) / self.s.DT, 0.6)
+            target = nxt
