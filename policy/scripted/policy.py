@@ -46,6 +46,7 @@ MAX_ATTEMPTS = 3
 CHUNK = 16
 MAX_GOALS = 4          # never more placements than this (a task has 1-2; "every washer" a few)
 LOOK_Z = 0.22          # gripperframe height for close-up size checks ("the smaller bolt")
+UNROTATED_MOUNT_OFFSET = 7 * math.pi / 8
 
 
 def _rgb(b64: str) -> np.ndarray:
@@ -60,6 +61,18 @@ def _wrap(a: float) -> float:
 def _tool_yaw(q) -> float:
     R = geom.gripperframe(q)[:3, :3]
     return math.atan2(R[1, 1], R[0, 1])     # heading of the finger-open axis (y)
+
+
+def _mount_offset(q, ee_quat) -> float:
+    """Recognise the published tool mount using the measured palm orientation (wxyz)."""
+    if ee_quat is None:
+        return 0.0
+    w, x, y, z = ee_quat
+    finger_axis = np.array([2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)])
+    local = geom.gripperframe(q)[:3, :3].T @ finger_axis
+    if abs(local[2]) < 0.05 and abs(_wrap(math.atan2(-local[0], local[1]) + UNROTATED_MOUNT_OFFSET)) < 0.05:
+        return UNROTATED_MOUNT_OFFSET
+    return 0.0
 
 
 def _near(yaw: float, ref: float) -> float:
@@ -164,7 +177,9 @@ class ScriptedTray(Policy):
         self.episode = episode
         self.queue: deque = deque()
         self.cmd: np.ndarray | None = None
+        self.mount_offset = 0.0
         self.gripper = 1.0
+        self.sent_gripper = 1.0
         self.phase = "start"
         self.fixture = None
         self.target = None
@@ -217,18 +232,28 @@ class ScriptedTray(Policy):
     def _last_q(self):
         return self.queue[-1][0] if self.queue else self.cmd
 
+    def _measured_joints(self, obs):
+        q = np.array(obs["proprio"]["joint_pos"], dtype=float)
+        # A constant wrist offset changes absolute targets only. Relative actions are unchanged.
+        q[5] -= self.mount_offset
+        return q
+
     def _emit(self) -> dict:
         actions = []
         while self.queue and len(actions) < CHUNK:
             q, g = self.queue.popleft()
             delta = np.clip(q - self.cmd, -0.05, 0.05)
             delta, ok = limit_step(self.cmd, delta)
-            if not ok:
+            wrist_limit = self.mount_offset and abs(self.cmd[5] + delta[5] + self.mount_offset) > 2 * math.pi
+            if not ok or wrist_limit:
                 self._say("safety layer refused a step; holding")
                 self.queue.clear()
                 self.refused = True
+                if self.mount_offset:
+                    self.gripper = self.sent_gripper
                 break
             self.cmd = self.cmd + delta
+            self.sent_gripper = g
             actions.append({"type": "joint_delta", "values": [float(v) for v in delta], "gripper": float(g)})
         if not actions:
             actions = [{"type": "joint_delta", "values": [0.0] * 6, "gripper": float(self.gripper)}]
@@ -447,7 +472,7 @@ class ScriptedTray(Policy):
         self.phase = "check"
 
     def _step(self, obs) -> None:
-        joints = np.asarray(obs["proprio"]["joint_pos"], float)
+        joints = self._measured_joints(obs)
         grip = float(obs["proprio"]["gripper"])
         if self.refused:
             self.refused = False
@@ -455,14 +480,22 @@ class ScriptedTray(Policy):
                 return
         if self.phase == "done":            # finished or gave up: fallback.py checks the seats and retries
             fallback.on_done(self, obs, joints)
-        if self.phase == "start":
+        if self.phase == "align":
+            q = self.cmd.copy()
+            q[5] += self.mount_offset
+            self._push(motion.joint_path(self.cmd, q), 1.0)
+            self._hold(6, 1.0)
+            self.phase = "start"
+        elif self.phase == "start":
             t0 = time.time()
             (x, y, yaw), score = perception.fit_fixture(_rgb(obs["images"]["wrist"]), joints)
             self.fixture = (x, y, yaw)
             self._say(f"fixture at ({x:.3f}, {y:.3f}) yaw {math.degrees(yaw):.1f} deg (fit {score:.3f}, {time.time()-t0:.1f}s)")
             try:   # the goal views: same cameras, arm at home, only the goal parts moved
-                cams = {k: _rgb(v) for k, v in (obs.get("images") or {}).items()}
-                goal = {k: _rgb(v) for k, v in (obs.get("goal") or {}).items()}
+                # The published goal wrist image was captured with a different wrist pose.
+                views = ("left", "right") if self.mount_offset else ("wrist", "left", "right")
+                cams = {k: _rgb(v) for k, v in (obs.get("images") or {}).items() if k in views}
+                goal = {k: _rgb(v) for k, v in (obs.get("goal") or {}).items() if k in views}
                 if goal:
                     self.vlm_ctx = (cams, goal, joints.copy())      # VLM hook
                     self.evidence = planner.GoalEvidence.from_images(cams, goal, joints, self.fixture)
@@ -593,7 +626,11 @@ class ScriptedTray(Policy):
             return self.memo[2]
         if episode_id != self.episode or step == 0:
             self._reset(episode_id)
-            self.cmd = np.asarray(obs["proprio"]["joint_pos"], float)
+            self.mount_offset = _mount_offset(obs["proprio"]["joint_pos"], obs["proprio"].get("ee_quat"))
+            self._say(f"wrist mount correction: {math.degrees(self.mount_offset):.1f} deg")
+            self.cmd = self._measured_joints(obs)
+            if self.mount_offset:
+                self.phase = "align"
         if not self.queue:
             try:
                 self._step(obs)
