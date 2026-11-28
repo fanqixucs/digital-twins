@@ -248,3 +248,52 @@ def test_track_nudged_part():
     assert [(g["part"]["label"], g["seat"]) for g in got] == [("bolt16", "tray")]
     far = [dets[0]["xy"][0] + 0.2, dets[0]["xy"][1]]
     assert planner.plan_goals("Put the bolt in the tray.", dets, FIX, evidence=Ev(), track=[far]) == []
+
+
+# ------------------------------------------------------------------ judged run #142 (public bolt_and_nut_to_fixture)
+SHAPES["nut30_edge"] = (0.047, 0.021, 0.0)     # the M30 nut standing on a flat, seen from above
+SHAPES["bolt16_short"] = (0.035, 0.022, 0.0)   # the M16 bolt partly seen
+
+
+class FakeEv:
+    """Goal-picture evidence: given seats change, given labels move."""
+    def __init__(self, seats, moving):
+        self.seat_change = {s: 0.8 for s in seats}
+        self.moving = set(moving)
+    def part_change(self, d): return 0.6 if d["label"] in self.moving else 0.0
+    def change_at(self, p3, r): return 0.0
+    def filled(self, seats): return [s for s in seats if self.seat_change.get(s, 0) > 0.25]
+
+
+P2_TEXT = "Insert the smaller bolt into the hole that matches its size, then seat the nut in the hex pocket that matches its size."
+
+
+@pytest.mark.parametrize("bolt", ["bolt16", "bolt16_short"])
+def test_run142_nut_on_edge_gets_its_goal(bolt):
+    dets = scene(bolt, "bolt24", "nut30_edge")
+    ev = FakeEv(("bore_m16", "hex_m30"), (bolt, "nut30_edge"))
+    got = [(g["part"]["label"], g["seat"]) for g in planner.plan_goals(P2_TEXT, dets, FIX, evidence=ev)]
+    assert got == [(bolt, "bore_m16"), ("nut30_edge", "hex_m30")]
+    # without goal images the nut on edge is still the nut, never "the smaller bolt"
+    if bolt == "bolt16":
+        got = [(g["part"]["label"], g["seat"]) for g in planner.plan_goals(P2_TEXT, dets, FIX)]
+        assert got == [("bolt16", "bore_m16"), ("nut30_edge", "hex_m30")]
+
+
+def test_run142_replan_after_bolt_never_reuses_seat_or_takes_decoy():
+    dets = scene("bolt24", "nut30_edge")              # the M16 is in bore_m16 (off the table)
+    ev = FakeEv(("bore_m16", "hex_m30"), ("nut30_edge",))
+    done = [{"kind": "bolt", "seat": "bore_m16"}]
+    got = [(g["part"]["label"], g["seat"]) for g in planner.plan_goals(P2_TEXT, dets, FIX, evidence=ev, done=done)]
+    assert got == [("nut30_edge", "hex_m30")]
+    # nut not visible any more: nothing, never the decoy
+    assert planner.plan_goals(P2_TEXT, scene("bolt24"), FIX, evidence=ev, done=done) == []
+    # even without the done list, the decoy (static in the goal picture) is never planned
+    got = planner.plan_goals(P2_TEXT, scene("bolt24"), FIX, evidence=ev)
+    assert all(g["part"]["label"] != "bolt24" for g in got)
+
+
+def test_seat_never_planned_twice():
+    ev = FakeEv(("bore_m24",), ("bolt24", "bolt24@b"))
+    got = planner.plan_goals("Put both bolts in their matching holes.", scene("bolt24", "bolt24@b"), FIX, evidence=ev)
+    assert [g["seat"] for g in got] == ["bore_m24"]

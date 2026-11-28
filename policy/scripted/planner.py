@@ -107,6 +107,11 @@ _STANDING_RE = re.compile(r"\b(?:upright|standing|stand(?:s|ing)?\b|on its head|
                           r"on end|head first)")
 
 
+def is_ordered(text: str) -> bool:
+    """The instruction fixes an order ("X, then Y", "first X", "before Y, X"): never reorder its goals."""
+    return bool(re.search(r"\b(then|first|before|after|start with|followed by|next|finally|last)\b", (text or "").lower()))
+
+
 def negated_kinds(text: str) -> set[str]:
     """Kinds the instruction says to leave alone ("leave the nuts", "not the washer", "without the bolts")."""
     t = " " + (text or "").lower().replace("’", "'") + " "
@@ -557,11 +562,20 @@ def _seat_ok(w: Want, seat: str) -> bool:
     return not w.seat.startswith("match") and w.seat == seat or w.seat.startswith("match") and seat != "tray"
 
 
+def _sure_kind(d: dict, w: Want) -> bool:
+    """Only "every <kind>" may keep a certain-kind part the goal picture misses (a thin washer)."""
+    return w.count == "all" and w.kind != "any" and kind_scores(d)[w.kind] >= 1.0
+
+
 def _plan_want(w: Want, dets, fixture_pose, ev, used: set, taken: set, fallback: bool, named: set) -> list[dict]:
     goals: list[dict] = []
     if True:
         n = {"all": 99}.get(w.count, w.count) if isinstance(w.count, str) else int(w.count)
         cands = _candidates(dets, w.kind, used)
+        if w.kind != "any":
+            rivals = named - {w.kind, "any"}
+            mine = [d for d in cands if all(kind_scores(d)[k] <= kind_scores(d)[w.kind] for k in rivals)]
+            cands = mine or [d for d in cands if all(kind_scores(d)[k] < 1.0 for k in rivals)]
         if (w.count == "all" or (isinstance(w.count, int) and w.count > 1)) and w.kind in ("nut", "washer", "bolt"):
             pool = [d for d in dets if id(d) not in used]
             weak = [d for d in pool if kind_scores(d)[w.kind] >= 0.4]
@@ -583,6 +597,8 @@ def _plan_want(w: Want, dets, fixture_pose, ev, used: set, taken: set, fallback:
                     and seat_for(w.kind, size_of(d, w.kind)) not in taken]
             if fits:
                 cands = fits
+        if ev is not None:
+            cands = [d for d in cands if not ev.part_change(d) < STAYS or _sure_kind(d, w) or exact]
         chosen = _pick(cands, w, w.kind, fixture_pose, ev, n)
         if w.count != "all" and isinstance(w.count, int) and w.count > 1:
             chosen = chosen[: w.count]
@@ -590,6 +606,8 @@ def _plan_want(w: Want, dets, fixture_pose, ev, used: set, taken: set, fallback:
         for d in sorted(chosen, key=lambda d: math.dist(d["xy"], (0.0, 0.0))) if len(chosen) > 1 else chosen:
             kind = w.kind if w.kind != "any" else _kind_of(d)
             seat = _resolve_seat(w.seat, d, kind, ev, taken)
+            if seat != "tray" and seat in taken and w.on != "washer":
+                continue          # that seat is already used (placed earlier / planned above): never a second part
             used.add(id(d))
             if seat != "tray" and w.on != "washer":
                 taken.add(seat)

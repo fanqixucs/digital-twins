@@ -184,6 +184,7 @@ class ScriptedTray(Policy):
         self.goal = None           # the goal being worked on
         self.done_goals: list = [] # {kind, seat} of the placed goals: the planner skips the wants they satisfied
         self.track: list = []      # xy of parts planned so far (nudged parts keep counting as goal parts)
+        self.missed: list = []     # xy of missed grasps: an unordered multi-part plan tries the other part first
 
     def load(self) -> None:
         geom.G()                       # read geometry.json once
@@ -410,6 +411,8 @@ class ScriptedTray(Policy):
             if self.placed >= MAX_GOALS:
                 goals = []
             self.track = [g["part"]["xy"] for g in goals] + self.track[:6]
+            if len(goals) > 1 and self.missed and not planner.is_ordered(text):
+                goals.sort(key=lambda g: any(math.dist(g["part"]["xy"], m) < 0.05 for m in self.missed))
             # most goals ever planned: a part the re-plan can't find any more still keeps the old fallback path
             self.n_goals = max(self.n_goals or 0, self.placed + len(goals))
             self._say(f"plan ({self.placed}/{self.n_goals} placed): {planner.describe(goals)}")
@@ -466,10 +469,13 @@ class ScriptedTray(Policy):
                 else:
                     self.phase = "done"
             else:
-                self._say(f"grasp missed (gripper {grip:.2f}); attempt {self.attempts}/{MAX_ATTEMPTS}")
+                left = max(1, (self.n_goals or 1) - self.placed)       # 3 tries per goal still to place
+                self._say(f"grasp missed (gripper {grip:.2f}); attempt {self.attempts}/{MAX_ATTEMPTS * left}")
                 self.blocked = grip >= HELD[1]
+                if self.target is not None:
+                    self.missed.append(list(self.target["xy"]))
                 self._push(motion.joint_path(self._last_q(), perception.SURVEY_Q), 1.0); self._hold(6, 1.0)
-                self.phase = "survey" if self.attempts < MAX_ATTEMPTS else "done"
+                self.phase = "survey" if self.attempts < MAX_ATTEMPTS * left else "done"
         elif self.phase == "skill":
             if hasattr(self.skill, "step"):     # hole skill: an object with step()
                 self.skill.step(obs, joints, grip)
