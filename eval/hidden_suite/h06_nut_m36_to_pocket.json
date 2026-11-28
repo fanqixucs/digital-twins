@@ -1,0 +1,53 @@
+{
+ "task_id": "h06_nut_m36_to_pocket",
+ "kind": "tabletop",
+ "visibility": "hidden",
+ "wire_id": "1",
+ "description": "M36 nut at any yaw, spawn on the +y side of the fixture -> 60 mm hex pocket.",
+ "instructions": [
+  "Seat the nut in the hex pocket that matches its size.",
+  "Put the large nut in its hex pocket.",
+  "Place the M36 nut in the pocket that fits it.",
+  "Drop the nut into its matching pocket.",
+  "Move the nut into the right-sized hex pocket."
+ ],
+ "parts": [
+  {
+   "id": "nut",
+   "part": "nut_m36",
+   "spawn": {
+    "xy": [
+     0.62,
+     0.37
+    ],
+    "jitter": [
+     0.05,
+     0.04
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180,
+    "pose": {
+     "lying": 2,
+     "on_edge": 1
+    }
+   }
+  }
+ ],
+ "goals": [
+  {
+   "part": "nut",
+   "seat": "hex_m36"
+  }
+ ],
+ "clutter": [
+  {
+   "part": "washer_m12"
+  },
+  {
+   "part": "washer_m16"
+  },
+  {
+   "part": "washer_m20"
+  }
+ ]
+}

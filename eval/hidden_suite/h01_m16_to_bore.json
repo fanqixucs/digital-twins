@@ -1,0 +1,56 @@
+{
+ "task_id": "h01_m16_to_bore",
+ "kind": "tabletop",
+ "visibility": "hidden",
+ "wire_id": "1",
+ "description": "M16x50 bolt (lying or leaning) anywhere on the -y side, wider than public -> 20 mm bore.",
+ "instructions": [
+  "Insert the bolt into the hole that matches its size.",
+  "Put the bolt in its matching hole.",
+  "Seat the bolt in the hole it fits.",
+  "Place the M16 bolt into the matching bore.",
+  "Pick up the bolt and insert it into the right-sized hole."
+ ],
+ "parts": [
+  {
+   "id": "bolt",
+   "part": "bolt_m16x50",
+   "spawn": {
+    "xy": [
+     0.62,
+     -0.22
+    ],
+    "jitter": [
+     0.06,
+     0.06
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180,
+    "pose": {
+     "lying": 2,
+     "leaning": 1
+    }
+   }
+  }
+ ],
+ "goals": [
+  {
+   "part": "bolt",
+   "seat": "bore_m16"
+  }
+ ],
+ "clutter": [
+  {
+   "part": "nut_m12"
+  },
+  {
+   "part": "nut_m16"
+  },
+  {
+   "part": "nut_m20"
+  },
+  {
+   "part": "washer_m12"
+  }
+ ]
+}

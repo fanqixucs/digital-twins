@@ -1,0 +1,53 @@
+{
+ "task_id": "h05_nut_m30_to_pocket",
+ "kind": "tabletop",
+ "visibility": "hidden",
+ "wire_id": "1",
+ "description": "M30 nut at any yaw, far +x side -> 51 mm hex pocket.",
+ "instructions": [
+  "Seat the nut in the hex pocket that matches its size.",
+  "Put the nut in the pocket it fits.",
+  "Place the M30 nut in its hex pocket.",
+  "Find the matching hex pocket and seat the nut there.",
+  "Pick up the nut and put it in the right pocket."
+ ],
+ "parts": [
+  {
+   "id": "nut",
+   "part": "nut_m30",
+   "spawn": {
+    "xy": [
+     0.85,
+     -0.2
+    ],
+    "jitter": [
+     0.05,
+     0.06
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180,
+    "pose": {
+     "lying": 2,
+     "on_edge": 1
+    }
+   }
+  }
+ ],
+ "goals": [
+  {
+   "part": "nut",
+   "seat": "hex_m30"
+  }
+ ],
+ "clutter": [
+  {
+   "part": "washer_m12"
+  },
+  {
+   "part": "washer_m16"
+  },
+  {
+   "part": "washer_m20"
+  }
+ ]
+}

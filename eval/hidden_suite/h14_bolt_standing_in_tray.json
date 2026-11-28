@@ -1,0 +1,57 @@
+{
+ "task_id": "h14_bolt_standing_in_tray",
+ "kind": "tabletop",
+ "visibility": "hidden",
+ "wire_id": "1",
+ "description": "M30 bolt lying/leaning -> standing on its head in the tray.",
+ "instructions": [
+  "Stand the bolt upright in the tray.",
+  "Place the bolt in the tray standing on its head.",
+  "Put the bolt in the tray head down, upright.",
+  "Set the bolt upright in the tray.",
+  "Move the bolt to the tray and stand it on its head."
+ ],
+ "parts": [
+  {
+   "id": "bolt",
+   "part": "bolt_m30x100",
+   "spawn": {
+    "xy": [
+     0.7,
+     -0.3
+    ],
+    "jitter": [
+     0.06,
+     0.06
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180,
+    "pose": {
+     "lying": 2,
+     "leaning": 1
+    }
+   }
+  }
+ ],
+ "goals": [
+  {
+   "part": "bolt",
+   "seat": "tray",
+   "pose": "standing"
+  }
+ ],
+ "clutter": [
+  {
+   "part": "nut_m12"
+  },
+  {
+   "part": "nut_m16"
+  },
+  {
+   "part": "nut_m20"
+  },
+  {
+   "part": "washer_m12"
+  }
+ ]
+}

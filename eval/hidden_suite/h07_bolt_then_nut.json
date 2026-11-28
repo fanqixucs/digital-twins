@@ -1,0 +1,67 @@
+{
+ "task_id": "h07_bolt_then_nut",
+ "kind": "tabletop",
+ "visibility": "hidden",
+ "wire_id": "1",
+ "description": "Ordered: M24 bolt -> bore_m24 first, then M36 nut -> hex_m36.",
+ "instructions": [
+  "Insert the bolt into the hole that matches its size, then seat the nut in the hex pocket that matches its size.",
+  "First put the bolt in its hole, then the nut in its hex pocket.",
+  "Seat the bolt in its matching hole first and then put the nut in its matching pocket.",
+  "Bolt into its hole first, then the nut into its pocket."
+ ],
+ "parts": [
+  {
+   "id": "bolt",
+   "part": "bolt_m24x70",
+   "spawn": {
+    "xy": [
+     0.68,
+     -0.36
+    ],
+    "jitter": [
+     0.05,
+     0.03
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180,
+    "pose": {
+     "lying": 2,
+     "leaning": 1
+    }
+   }
+  },
+  {
+   "id": "nut",
+   "part": "nut_m36",
+   "spawn": {
+    "xy": [
+     0.86,
+     -0.14
+    ],
+    "jitter": [
+     0.04,
+     0.04
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180,
+    "pose": {
+     "lying": 2,
+     "on_edge": 1
+    }
+   }
+  }
+ ],
+ "goals": [
+  {
+   "part": "bolt",
+   "seat": "bore_m24"
+  },
+  {
+   "part": "nut",
+   "seat": "hex_m36"
+  }
+ ],
+ "ordered": true,
+ "spawn_swap": true
+}

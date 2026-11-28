@@ -1,0 +1,53 @@
+{
+ "task_id": "h04_nut_m24_to_pocket",
+ "kind": "tabletop",
+ "visibility": "hidden",
+ "wire_id": "1",
+ "description": "M24 nut at any yaw, flat or on edge -> 41 mm hex pocket.",
+ "instructions": [
+  "Seat the nut in the hex pocket that matches its size.",
+  "Put the nut in its matching hex pocket.",
+  "Place the M24 nut into the pocket it fits.",
+  "Drop the nut into the right hex pocket.",
+  "Pick up the nut and seat it in its pocket."
+ ],
+ "parts": [
+  {
+   "id": "nut",
+   "part": "nut_m24",
+   "spawn": {
+    "xy": [
+     0.66,
+     -0.27
+    ],
+    "jitter": [
+     0.06,
+     0.06
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180,
+    "pose": {
+     "lying": 2,
+     "on_edge": 1
+    }
+   }
+  }
+ ],
+ "goals": [
+  {
+   "part": "nut",
+   "seat": "hex_m24"
+  }
+ ],
+ "clutter": [
+  {
+   "part": "washer_m12"
+  },
+  {
+   "part": "washer_m16"
+  },
+  {
+   "part": "washer_m20"
+  }
+ ]
+}
