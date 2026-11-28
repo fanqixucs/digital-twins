@@ -299,7 +299,7 @@ def next_goal(p, goal, goals=()):
 def _engage_goal(p, obs, joints, goal) -> None:
     from .policy import _rgb
     fb, seat, det = p.fb, goal["seat"], goal["part"]
-    if goal.get("reacquire"):  # the source was a partial silhouette, only the hole skill verifies its head
+    if seat is None or goal.get("reacquire"):  # no fixed seat or partial silhouette: skip fallback carry
         p.phase = "done"; return
     tries = fb.setdefault("goal_tries", {}).get(seat, 0)
     from .planner import _kind_of           # a missed grasp or a skill may have moved it: re-find it near where it was
