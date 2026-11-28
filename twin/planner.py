@@ -9,16 +9,27 @@ import numpy as np
 
 from .rc_engine.tasks import make_env
 from .rc_engine.tasks.fixture import FixturePose, lean_face, seats_for
-from .rc_engine.tasks.tabletop import Decoy, FIXTURE_SPEC, LEAN_OVER_DEG, lean_pose, tip_over_angle
+from .rc_engine.tasks.tabletop import (
+    KIT, SEATS, TASKS, Decoy, FIXTURE_SPEC, Goal, LEAN_OVER_DEG, Spawn, TableTask, TabletopEnv, TaskPart,
+    lean_pose, tip_over_angle,
+)
 from .rcdemo import fixture as fixture_planner, tray
 from .rcdemo.arm import Arm, NJ
 
 EMPTY_GRIPPER = 0.09
 _MAX_ACTIONS = 1200
-_PLAN_SECONDS = 9.5
+_PLAN_SECONDS = 8.0
 _TRAY_VARIANTS = {"bolt_m30x100": 0, "washer_m33": 1}
 _FIXTURE_GOALS = {"bolt_m16x50", "nut_m30"}
 _FIXTURE_DECOYS = {"bolt_m24x70", "bolt_m30x100"}
+_MATCHING_SEATS = {
+    "bolt_m16x50": "bore_m16",
+    "bolt_m24x70": "bore_m24",
+    "bolt_m30x100": "bore_m30",
+    "nut_m24": "hex_m24",
+    "nut_m30": "hex_m30",
+    "nut_m36": "hex_m36",
+}
 
 
 class _StopPlan(Exception):
@@ -36,20 +47,16 @@ class _TwinArm(Arm):
         self.gripper = gripper
         self.actions: list[tuple[list[float], float]] = []
         self.placement_prefix = 0
+        self.placements = 0
 
     def _check_budget(self) -> None:
         if len(self.actions) >= _MAX_ACTIONS or monotonic() >= self.deadline:
             raise _StopPlan
 
-    def ik(self, *args, **kwargs):
-        self._check_budget()
-        return super().ik(*args, **kwargs)
-
     def _record(self, action, result) -> None:
         if self.env.protective_stop is not None or any(result.limits["speed_scaled"].values()):
             raise _StopPlan
         self.actions.append((action[:NJ].tolist(), float(action[NJ])))
-        self._check_budget()
 
     def close_on_part(self) -> None:
         self.hold(12, gripper=0.0)
@@ -57,7 +64,8 @@ class _TwinArm(Arm):
             raise _EmptyGrasp
 
     def checkpoint_placement(self) -> None:
-        if self.env.last_eval.counted:
+        if self.env.last_eval.counted > self.placements:
+            self.placements = self.env.last_eval.counted
             self.placement_prefix = len(self.actions)
 
 
@@ -98,7 +106,10 @@ def _initialise(env, seed, fixture, detections, obstacles, q, gripper):
         adr = env.part_qpos[tp.name]
         env._set_part(d, tp.name, m.qpos0[adr:adr + 3], m.qpos0[adr + 3:adr + 7])
     for tp, detection in (*zip(env.task.parts, detections), *zip(clutter, obstacles)):
-        xy, yaw, state = detection
+        xy, yaw, state = detection[:3]
+        if state == "seated":
+            env._set_part(d, tp.name, *env.seated_pose(Goal(tp.name, detection[3])))
+            continue
         if state == "unknown" and tp.part.shape == "bolt":
             leaning = _leaning_pose(tp.part, fixture, spec, xy, yaw)
             if leaning is not None:
@@ -132,14 +143,52 @@ def _initialise(env, seed, fixture, detections, obstacles, q, gripper):
     env._check_box(d)
 
 
-def plan_in_twin(task_id, fixture_pose, parts, start_q, start_gripper) -> list[tuple[list[float], float]] | None:
+def _goal_task(entries, goals) -> TableTask:
+    available = {}
+    task_parts = []
+    for index, (kind, (xy, yaw, *_)) in enumerate(entries):
+        name = f"part_{index}"
+        available.setdefault(kind, []).append(name)
+        part = KIT["nut_m24" if kind == "clutter" else kind]
+        task_parts.append(TaskPart(name, part, Spawn(tuple(xy), (0.0, 0.0), yaw, 0.0)))
+
+    placements = []
+    occupied = set()
+    seated = {pose[3] for _, pose in entries if pose[2] == "seated"}
+    for (kind, pose), name in zip(entries, [f"part_{i}" for i in range(len(entries))]):
+        if pose[2] == "seated":
+            available[kind].remove(name)
+    for kind, seat in goals:
+        if seat in seated:
+            raise ValueError("goal seat already holds a part")
+        if not available.get(kind) or kind == "clutter":
+            raise ValueError("missing goal part")
+        if seat not in SEATS or (seat != "tray" and
+                                 (_MATCHING_SEATS.get(kind) != seat or seat in occupied)):
+            raise ValueError("invalid or duplicate goal seat")
+        placements.append(Goal(available[kind].pop(0), seat))
+        occupied.add(seat)
+    if not placements:
+        raise ValueError("at least one goal is required")
+    seats = tuple(dict.fromkeys(goal.seat for goal in placements))
+    decoys = tuple(Decoy(name, seats) for names in available.values() for name in names)
+    return TableTask("twin_goals", "Place the fasteners in their goals.", tuple(task_parts),
+                     tuple(placements), decoys)
+
+
+def plan_in_twin(task_id, fixture_pose, parts, start_q, start_gripper, *, goals=None
+                 ) -> list[tuple[list[float], float]] | None:
     """Plan legal 20 Hz actions from a settled base-frame scene, or return None.
 
     An empty simulated grasp returns the prefix ending at the closure (no lift).
-    For the fixture task, a single verified placement can also be returned.
+    Explicit (part kind, seat) goals override the public task preset.
+    A multi-goal plan may return a verified placement prefix.
     """
     deadline = monotonic() + _PLAN_SECONDS
-    if task_id == "bolt_to_tray":
+    if goals is not None:
+        kinds = KIT
+        run = fixture_planner.run
+    elif task_id == "bolt_to_tray":
         kinds = _TRAY_VARIANTS
         run = tray.run
     elif task_id == "bolt_and_nut_to_fixture":
@@ -149,6 +198,8 @@ def plan_in_twin(task_id, fixture_pose, parts, start_q, start_gripper) -> list[t
         return None
     detections = {}
     clutter = []
+    entries = []
+    task = None
     try:
         fixture = FixturePose(*_numbers(fixture_pose, 3))
         q = _numbers(start_q, NJ)
@@ -156,20 +207,40 @@ def plan_in_twin(task_id, fixture_pose, parts, start_q, start_gripper) -> list[t
         if not 0.0 <= gripper <= 1.0:
             return None
         for part in parts:
+            if monotonic() >= deadline:
+                return None
             kind, state = part["kind"], part["state"]
             xy, yaw = _numbers(part["xy"], 2), float(part["yaw"])
-            if not np.isfinite(yaw) or state not in {"lying", "standing", "unknown"}:
+            if not np.isfinite(yaw) or state not in {"lying", "standing", "unknown", "seated"}:
                 return None
             pose = (xy, yaw, state)
-            if kind == "clutter":
+            if state == "seated":
+                if goals is None or part.get("seat") != _MATCHING_SEATS.get(kind):
+                    return None
+                pose = (xy, yaw, state, part["seat"])
+            if goals is not None:
+                if kind == "clutter" or (kind in kinds and kinds[kind].shape in {"bolt", "nut", "washer"}):
+                    entries.append((kind, pose))
+                else:
+                    return None
+            elif kind == "clutter":
                 clutter.append(pose)
             elif kind not in kinds or kind in detections:
                 return None
             else:
                 detections[kind] = pose
+        if goals is not None:
+            task = _goal_task(entries, goals)
     except (TypeError, ValueError, KeyError, OverflowError):
         return None
-    if task_id == "bolt_to_tray":
+    if task is not None:
+        env = TabletopEnv(task)
+        env.profile = "nominal"
+        poses = [pose if tp.part.shape != "washer" else (*pose[:2], "lying")
+                 for tp, (_, pose) in zip(task.parts, entries)]
+        seed = 0
+        orders = (None, "reverse") if len(task.goals) > 1 else (None,)
+    elif task_id == "bolt_to_tray":
         if len(detections) != 1:
             return None
         kind, detection = next(iter(detections.items()))
@@ -181,19 +252,28 @@ def plan_in_twin(task_id, fixture_pose, parts, start_q, start_gripper) -> list[t
         orders = (None,)
     else:
         decoys = _FIXTURE_DECOYS & detections.keys()
-        if not _FIXTURE_GOALS <= detections.keys() or len(decoys) != 1:
+        if not _FIXTURE_GOALS <= detections.keys() or len(decoys) > 1:
             return None
-        decoy = next(iter(decoys))
-        env = make_env(task_id, decoy_kind=decoy if decoy == "bolt_m30x100" else None)
+        if decoys:
+            env = make_env(task_id, decoy_kind="bolt_m30x100" if "bolt_m30x100" in decoys else None)
+        else:
+            preset = TASKS[task_id]
+            present = tuple(tp for tp in preset.parts if tp.part.part_id in detections)
+            env = TabletopEnv(replace(preset, parts=present, decoys=(), spawn_swap=False))
         poses = [detections[tp.part.part_id] for tp in env.task.parts]
         seed = 0
-        orders = ("bolt_first", "nut_first")
+        orders = (None, "reverse")
     partial = None
+    empty_grasp = None
+    placements = 0
     try:
         for order in orders:
             if monotonic() >= deadline:
                 break
-            _initialise(env, seed, fixture, poses, clutter, q, gripper)
+            try:
+                _initialise(env, seed, fixture, poses, clutter, q, gripper)
+            except _StopPlan:
+                break
             if env.protective_stop is not None:
                 break
             arm = _TwinArm(env, deadline, gripper)
@@ -204,13 +284,20 @@ def plan_in_twin(task_id, fixture_pose, parts, start_q, start_gripper) -> list[t
                 if run(env, arm) and arm.last is not None and arm.last.success:
                     return arm.actions
             except _EmptyGrasp:
-                return arm.actions
+                if len(orders) == 1:
+                    return arm.actions
+                if empty_grasp is None:
+                    empty_grasp = arm.actions
             except _StopPlan:
                 pass
-            if partial is None and arm.placement_prefix:
+            if arm.placements > placements:
+                placements = arm.placements
                 partial = arm.actions[:arm.placement_prefix]
-        return partial
-    except _StopPlan:
-        return None
+        return partial if partial is not None else empty_grasp
     finally:
         env.close()
+
+
+def seat_positions(fixture_pose) -> dict[str, tuple[float, float]]:
+    """Base-frame xy of every seat (bores, hex pockets, tray centre) for a fixture at (x, y, yaw)."""
+    return {sid: seat.xy for sid, seat in seats_for(FIXTURE_SPEC, FixturePose(*_numbers(fixture_pose, 3))).items()}

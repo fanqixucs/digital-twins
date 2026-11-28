@@ -95,7 +95,7 @@ def grasp_reachable(env, arm: Arm, name: str) -> bool:
 def _placement_candidates(tray, centre: np.ndarray, part) -> list[np.ndarray]:
     centre_local = tray.local(centre[:2])
     fixture_local = tray.local(np.array([tray.pose.x, tray.pose.y]))
-    away = centre_local - fixture_local
+    away = -fixture_local
     primary = int(np.argmax(np.abs(away)))
     width = 0.5 * max(float(getattr(part, key, 0.0))
                       for key in ("diameter", "across_flats", "outer_diameter", "head_diameter"))
@@ -113,7 +113,7 @@ def _placement_candidates(tray, centre: np.ndarray, part) -> list[np.ndarray]:
             local = centre_local.copy()
             local[primary] += a
             local[secondary] += b
-            candidates.append(np.asarray(tray.world(local)[:2]))
+            candidates.append(tray.world(np.clip(local, -bounds, bounds)))
     return sorted(candidates, key=lambda xy: np.linalg.norm(xy - centre[:2]))
 
 
@@ -145,7 +145,7 @@ def _safe_release_height(arm: Arm, xy: np.ndarray, approach_z: float, release_z:
     return None
 
 
-def _release_standing(env, arm: Arm, name: str, tray, direction: np.ndarray) -> bool:
+def _release_standing(env, arm: Arm, name: str, tray, drop_xy: np.ndarray, direction: np.ndarray) -> bool:
     arm.hold(4)
     if name not in env._contact_parts():
         return False
@@ -162,7 +162,7 @@ def _release_standing(env, arm: Arm, name: str, tray, direction: np.ndarray) -> 
         align = expmap(cross / np.linalg.norm(cross) * math.acos(float(np.clip(axis @ want, -1, 1))))
         for roll in (0.0, math.pi / 4, -math.pi / 4, math.pi / 2, -math.pi / 2):
             rotation = expmap(want * roll) @ align @ grip_R
-            release = np.array([*tray.xy, tray.floor_z + 0.052]) - rotation @ offset
+            release = np.array([*drop_xy, tray.floor_z + 0.052]) - rotation @ offset
             above = release.copy()
             above[2] = max(release[2] + 0.13, arm.required_transfer_z(rotation, name))
             q = arm.ik(above, rotation, arm.target)
@@ -196,6 +196,11 @@ def run(env, arm: Arm, name: str | None = None) -> bool:
     standing, yaw, rot = grasp["standing"], grasp["yaw"], grasp["rot"]
     grasp_xy, z_grasp = grasp["grasp_xy"], grasp["z_grasp"]
     tray, c, tray_yaw, tdir = grasp["tray"], grasp["c"], grasp["tray_yaw"], grasp["tdir"]
+    slot, slots = env._tray_slots().get(name, (0, 1))
+    if slots > 1:
+        edge = part.footprint + 0.005
+        half = max(0.0, tray.half[1] - edge)
+        c = np.asarray(tray.world((0.0, half * (2 * slot / (slots - 1) - 1))))
 
     ok = arm.cart_move(np.array([*grasp_xy, CARRY_Z]), rot, speed=0.8)
     ok = ok and arm.recovery_miss(grasp_xy, z_grasp, rot)
@@ -209,7 +214,7 @@ def run(env, arm: Arm, name: str | None = None) -> bool:
         return False
 
     if standing:
-        ok = _release_standing(env, arm, name, tray, tdir)
+        ok = _release_standing(env, arm, name, tray, c, tdir)
     else:
         place_yaw = _yaw_choice(tray_yaw + math.pi / 2, yaw) if part.shape == "bolt" else yaw
         prot = rot_topdown(place_yaw)

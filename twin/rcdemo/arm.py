@@ -94,6 +94,8 @@ class Arm:
         self.env = env
         self.m = env.model
         self.ik_data = mujoco.MjData(self.m)
+        self.ik_data.mocap_pos[:] = env.data.mocap_pos
+        self.ik_data.mocap_quat[:] = env.data.mocap_quat
         self.site = env.tip
         self.tool0_body = self.m.body("tool0").id
         self.gripper = 1.0
@@ -148,23 +150,28 @@ class Arm:
         mujoco.mj_kinematics(self.m, d)
         return d.xpos[self.tool0_body].copy()
 
+    def _check_budget(self) -> None:
+        pass
+
     def ik(self, pos: np.ndarray, rot: np.ndarray, q0: np.ndarray, iters: int = 200, tol: float = 1e-4) -> np.ndarray | None:
         """Damped least squares on the arm joints (position + orientation of gripperframe)."""
         d, m = self.ik_data, self.m
         q = np.array(q0, dtype=float)
         jp, jr = np.zeros((3, m.nv)), np.zeros((3, m.nv))
         lo, hi = m.jnt_range[:NJ, 0], m.jnt_range[:NJ, 1]
-        for _ in range(iters):
+        qa, qb, er = np.zeros(4), np.zeros(4), np.zeros(3)
+        mujoco.mju_mat2Quat(qa, rot.ravel())
+        for iteration in range(iters):
+            if iteration % 16 == 0:
+                self._check_budget()
             p, r = self.fk(q)
             ep = pos - p
-            er = np.zeros(3)
-            mujoco.mju_mat2Quat(qa := np.zeros(4), rot.ravel())
-            mujoco.mju_mat2Quat(qb := np.zeros(4), r.ravel())
+            mujoco.mju_mat2Quat(qb, r.ravel())
             mujoco.mju_subQuat(er, qa, qb)
-            er = r @ er  # body-frame difference -> world
-            err = np.concatenate([ep, er])
-            if np.linalg.norm(ep) < tol and np.linalg.norm(er) < 10 * tol:
+            er_world = r @ er
+            if np.linalg.norm(ep) < tol and np.linalg.norm(er_world) < 10 * tol:
                 return q
+            err = np.concatenate([ep, er_world])
             mujoco.mj_jacSite(m, d, jp, jr, self.site)
             J = np.vstack([jp[:, :NJ], jr[:, :NJ]])
             dq = J.T @ np.linalg.solve(J @ J.T + 1e-4 * np.eye(6), err)
@@ -239,14 +246,15 @@ class Arm:
     # ------------------------------------------------------------------ motion (legal actions only)
 
     def step(self, delta: np.ndarray, gripper: float | None = None):
+        self._check_budget()
         if self.env.protective_stop is not None:
             return self.last
         if gripper is not None:
             self.gripper = float(np.clip(gripper, 0.0, 1.0))
         delta = np.clip(np.asarray(delta, dtype=float), -STEP_LIMIT, STEP_LIMIT)
         start = self.target
-        start_pos = self.fk_tool0(start)
-        if np.linalg.norm(self.fk_tool0(start + delta) - start_pos) > TOOL0_STEP_LIMIT:
+        start_pos = self.fk_tool0(start) if delta.any() else None
+        if start_pos is not None and np.linalg.norm(self.fk_tool0(start + delta) - start_pos) > TOOL0_STEP_LIMIT:
             lo, hi = 0.0, 1.0
             for _ in range(20):
                 scale = 0.5 * (lo + hi)

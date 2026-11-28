@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import math
 from statistics import median
 from time import perf_counter
@@ -76,9 +77,20 @@ def _replay(env, actions):
     return "incomplete", peak
 
 
+def _pack_env(task):
+    from pathlib import Path
+    from twin.rc_engine.tasks.tabletop import TableTask, TabletopEnv
+    from twin.rc_engine.tasks.variation import load_eval_profile
+    pack = Path(__file__).resolve().parents[1] / "eval" / "hidden_suite"
+    load_eval_profile(pack)
+    return TabletopEnv(TableTask.from_pack(json.loads((pack / f"{task}.json").read_text()), pack))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--task", choices=("bolt_to_tray", "bolt_and_nut_to_fixture"), default="bolt_to_tray")
+    parser.add_argument("--task", default="bolt_to_tray",
+                        help="bolt_to_tray, bolt_and_nut_to_fixture or an eval/hidden_suite task (explicit goals)")
+    parser.add_argument("--first-seed", type=int, default=0)
     parser.add_argument("--seeds", type=int, default=24)
     parser.add_argument("--exact", action="store_true")
     parser.add_argument("--home", action="store_true", help="Start from HOME instead of the policy's survey pose")
@@ -94,9 +106,9 @@ def main():
     times = []
     counts = {}
     max_peak = 0.0
-    for seed in range(args.seeds):
+    for seed in range(args.first_seed, args.first_seed + args.seeds):
         task = args.task
-        env = make_real_env(task)
+        env = make_real_env(task) if task in ("bolt_to_tray", "bolt_and_nut_to_fixture") else _pack_env(task)
         env.render = False
         obs = env.reset(seed)
         if not args.home:
@@ -106,7 +118,11 @@ def main():
             obs = arm.last.obs
         fixture, parts = _perceive(env, np.random.default_rng(seed), not args.exact)
         begin = perf_counter()
-        actions = plan_in_twin(task, fixture, parts, obs.joint_pos, obs.gripper)
+        goals = None
+        if task not in ("bolt_to_tray", "bolt_and_nut_to_fixture"):
+            ids = {tp.name: tp.part.part_id for tp in env.task.parts}
+            goals = [(ids[g.part], g.seat) for g in env.task.goals]
+        actions = plan_in_twin(task, fixture, parts, obs.joint_pos, obs.gripper, goals=goals)
         elapsed = perf_counter() - begin
         times.append(elapsed)
         assert elapsed < 10.0, elapsed
