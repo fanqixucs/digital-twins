@@ -34,6 +34,8 @@ GRIP_OVERLAP = 0.013      # how much of the nut's height the pads hold (from its
 CARRY_Z = 0.15
 INSERT_DEPTH = 0.004      # nut bottom this far below the pocket top when we let go (inside the 4 mm lead-in)
 CLOSE_STEPS, OPEN_STEPS, SETTLE = 16, 10, 6
+LOOK_HOLD, LIFT_HOLD = 6, 3   # steps the arm settles at a look pose (before an image) / after the grasp lift
+KNOCK_SETTLE = 10             # extra steps before the image after knocking a nut over (it is still rolling)
 SIXTY = math.pi / 3
 RATIO = 1.3               # part pixels: V over the local background median
 
@@ -119,7 +121,7 @@ def part_mask(rgb: np.ndarray, robot: np.ndarray | None) -> np.ndarray:
     return m
 
 
-def measure_nut(rgb: np.ndarray, joints, xy_guess, robot: np.ndarray | None = None, sizes=None):
+def measure_nut(rgb: np.ndarray, joints, xy_guess, robot: np.ndarray | None = None, sizes=None, hull: bool = False):
     """Fit a lying hex nut (x, y, flat yaw, size) to the close-up wrist image. Returns a dict or None."""
     T, f = geom.wrist_camera(joints), geom.focal("wrist")
     m = part_mask(rgb, robot)
@@ -139,7 +141,12 @@ def measure_nut(rgb: np.ndarray, joints, xy_guess, robot: np.ndarray | None = No
         return None
     blob = (lab == best).astype(np.uint8)
     cnts, _ = cv2.findContours(blob, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
-    cv2.drawContours(blob, cnts, -1, 1, -1)                     # fill the bore
+    if hull:
+        # a lying nut's silhouette (a projected hex prism) is convex: fill the shaded side faces the brightness test
+        # can miss next to the arm's shadow (h04 s6: a C-shaped blob, overlap 0.47 -> 0.82)
+        cv2.fillConvexPoly(blob, cv2.convexHull(np.vstack(cnts)), 1)
+    else:
+        cv2.drawContours(blob, cnts, -1, 1, -1)                 # fill the bore
     x0, y0, w, h = cv2.boundingRect(blob)
     pad = 25
     x0, y0 = max(0, x0 - pad), max(0, y0 - pad)
@@ -205,7 +212,7 @@ def plan_look(q0, xy_guess, yaw_pref: float | None = None):
     if a is None:
         return None
     out = _steps(a, 1.0)
-    return out + _hold(out, 6)
+    return out + _hold(out, LOOK_HOLD)
 
 
 def grasp_z(kind: str) -> float:
@@ -235,7 +242,7 @@ def plan_pick(q0, nut: dict, flat_offset: float = 0.0):
     if c is None:
         return None, None
     out += _steps(c, 0.0)
-    return out + _hold(out, 3), R
+    return out + _hold(out, LIFT_HOLD), R
 
 
 def plan_insert(q0, fixture, kind: str, seat: str | None = None, slow: float = 0.004, xy=None, wiggle: float = 0.0):
@@ -349,6 +356,9 @@ def plan_knock(q0, nut: dict, fixture, travel: float = 0.07):
 HELD = (0.12, 0.92)       # proprio gripper after closing: ~0.07 = closed on nothing, 1.0 = never closed
 MAX_ATTEMPTS = 3
 MAX_KNOCKS = 2
+EDGE_RATIO = 0.78         # footprint short/long side: on edge 0.5-0.71 seen, a lying hex >= 0.87 (af / corners)
+RELOOK_IOU = 0.5          # a close-up hex fit below this: look again (from another wrist heading) before picking
+MAX_RELOOKS = 2
 
 
 class _State:
@@ -356,6 +366,7 @@ class _State:
         self.episode, self.attempts, self.knocks = episode, 0, 0
         self.target, self.look_q, self.seat = None, None, None
         self.goal_seat, self.fixed_seat = None, False
+        self.relooks = 0
         self.variant = 0                  # goal["attempt"]: 0 normal, 1 other flats, 2+ re-look pocket + slow + wiggle
 
 
@@ -462,9 +473,15 @@ def _look_and_pick(policy, obs, joints) -> None:
     rgb = _rgb(obs)
     from .perception import _robot_mask
     m = measure_nut(rgb, joints, st.target["xy"], _robot_mask())
+    if m is None or m["iou"] < 0.85:                            # poor fit: refit on the blob's convex hull
+        mh = measure_nut(rgb, joints, st.target["xy"], _robot_mask(), hull=True)
+        if mh is not None and (m is None or mh["iou"] > m["iou"]):
+            m = mh
     lying = m is not None and m["iou"] >= 0.85                 # a clean hex in the close-up: it lies flat
+    s = measure_standing(rgb, joints, st.target["xy"], _robot_mask()) if st.target["standing"] and not lying else None
+    if s is not None and s["dims"][0] > EDGE_RATIO * s["dims"][1]:
+        lying = True        # a squarish footprint: it lies flat, the hex fit was just poor (shading) - don't knock
     if st.target["standing"] and not lying:                     # on edge: knock it flat, then back to the survey
-        s = measure_standing(rgb, joints, st.target["xy"], _robot_mask())
         policy._say(f"pocket: nut on edge {s}; knocking it over")
         if s is None:
             s = {"xy": st.target["xy"], "axis_yaw": st.target["survey"].get("axis_yaw", 0.0) + math.pi / 2}
@@ -473,8 +490,11 @@ def _look_and_pick(policy, obs, joints) -> None:
         if steps is None:
             policy._say("pocket: no knock plan"); policy.phase = "done"; return
         _queue(policy, steps)
-        # carry on here (the planner may not re-find a nut that just moved): look where it should have landed
+        # carry on here (the planner may not re-find a nut that just moved): look where it should have landed,
+        # after it has stopped rolling
         look = plan_look(steps[-1][0], landing)
+        if look is not None:
+            look += _hold(look, KNOCK_SETTLE)
         if look is None:
             _to_survey(policy); return
         _queue(policy, look)
@@ -482,6 +502,16 @@ def _look_and_pick(policy, obs, joints) -> None:
         st.look_q = look[-1][0]
         return
     policy._say(f"pocket: close-up {None if m is None else _fmt(m)}")
+    if (m is None or m["iou"] < RELOOK_IOU) and st.relooks < MAX_RELOOKS:   # poor view: look again, centred on it
+        st.relooks += 1
+        where = m["xy"] if m is not None else st.target["xy"]
+        look = plan_look(policy._last_q(), where, yaw_pref=tool_yaw(policy._last_q()) + math.radians(30) * st.relooks)
+        if look is not None:
+            policy._say(f"pocket: poor close-up fit; re-looking at {[round(v, 3) for v in where]} ({st.relooks}/{MAX_RELOOKS})")
+            _queue(policy, look)
+            st.target["xy"] = list(where)
+            st.look_q = look[-1][0]
+            return
     if m is None or m["iou"] < 0.5:                             # fall back on the survey estimate
         m = {"xy": st.target["xy"], "flat_yaw": st.target["flat_yaw"],
              "kind": next((k for k, v in NUTS.items() if v[2] == st.seat), "nut_m30")}
@@ -573,7 +603,7 @@ def plan_look_pocket(q0, fixture, seat: str):
     if a is None:
         return None
     out = _steps(up, 0.0) + _steps(a, 0.0)
-    return out + _hold(out, 6)
+    return out + _hold(out, LOOK_HOLD)
 
 
 def _pocket_model(seat: str, n: int = 24) -> list[tuple[np.ndarray, float]]:
