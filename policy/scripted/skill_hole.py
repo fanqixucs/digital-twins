@@ -34,6 +34,7 @@ PAD_HALF = 0.0135          # pad half width along the gripper x (vertical once t
 PAD_CLEAR = 0.006          # pad bottom above the block top at release
 PRE_TIP = 0.02             # bolt tip above the block top before the vertical descent
 INSERT_STEP = 0.004        # m per step on the way down into the bore (0.08 m/s)
+RELEASE_TIP_DEPTH = 0.004  # bolt tip this far below the block top (inside the 8 mm mouth chamfer) at release
 GRASP_IN = 0.002           # grasp this far from the head's centre toward the shank
 
 # kit bolts: shank length, head height, across flats, shank diameter (engine assets/fasteners/manifest.json)
@@ -258,6 +259,18 @@ def size_from_grip(info: dict, grip: float) -> dict:
     return info
 
 
+def _lying_tilt(bore: str) -> float:
+    """A lying bolt rests on a head flat and its shank tip, so its axis dips toward the tip by this much; the pads
+    keep that tilt. (M16 4.2, M24 4.4, M30 4.2 deg)"""
+    b = BOLTS[bore]
+    return math.atan2(0.5 * (b["af"] - b["d"]), b["length"] + 0.5 * b["head"])
+
+
+def _ry(t: float) -> np.ndarray:
+    c, s_ = math.cos(t), math.sin(t)
+    return np.array([[c, 0.0, s_], [0.0, 1.0, 0.0], [-s_, 0.0, c]])
+
+
 def plan_insert(q0, info: dict, fixture):
     """From a closed grasp (gripper at q0, just lifted): carry, re-orient head-up, insert into the bore, release,
     retreat. Returns waypoints or None."""
@@ -268,7 +281,10 @@ def plan_insert(q0, info: dict, fixture):
     below = info["grasp_u"] + b["length"]                      # grasp point above the tip
     # grasp-point heights: pre-insert (tip above the top), release (pad bottom just above the top)
     z_pre = BLOCK_TOP_Z + PRE_TIP + below
-    z_rel = min(BLOCK_TOP_Z + PAD_CLEAR + PAD_HALF, z_pre)
+    # release with the tip just inside the 8 mm chamfer: held rigidly, a tip a few mm off the axis catches on the
+    # chamfer and the pads slide off the head; let go, the chamfer centres the falling bolt
+    z_rel = max(BLOCK_TOP_Z - RELEASE_TIP_DEPTH + below, BLOCK_TOP_Z + PAD_CLEAR + PAD_HALF)
+    z_rel = min(z_rel, z_pre)
     z_high = max(CARRY_Z, z_pre)
     q = np.asarray(q0, float)
     T = geom.gripperframe(q)
@@ -280,7 +296,7 @@ def plan_insert(q0, info: dict, fixture):
         psi = fyaw + math.radians(dpsi)
         a = np.array([math.cos(psi), math.sin(psi), 0.0])      # approach (horizontal)
         x = np.array([0.0, 0.0, info["sigma"]])                # head (along sigma * x) points up
-        R = np.column_stack([x, np.cross(a, x), a])
+        R = np.column_stack([x, np.cross(a, x), a]) @ _ry(-info["sigma"] * _lying_tilt(bore))
         P = lambda z: np.array([cx, cy, z]) - d * a           # gripperframe for a grasp point at (cx, cy, z)
         for qh in _final_qs(q, P(z_high), R):
             chain = _chain(q, qh, P, R, z_high, z_pre, z_rel)
@@ -325,3 +341,191 @@ def plan(q0, det: dict, fixture, bore: str | None = None):
     if ins is None:
         return None
     return [path, ins]
+
+
+def tip_from_probes(info: dict, step: float = PROBE_STEP):
+    """After closing on the shank at xy - step*h and on nothing at xy (h: the believed head direction), the shank's
+    end lies under the trailing half of the pads between the two: return that end point (the TIP: the head is the
+    other way). Pads span +-PAD_HALF along the bolt around the grasp point."""
+    h = np.array([math.cos(info["head_yaw"]), math.sin(info["head_yaw"])])
+    last = np.asarray(info["xy"], float)
+    return last - h * (0.5 * step + PAD_HALF)
+
+
+def det_from_tip(tip, head_yaw: float, bore: str, base: dict) -> dict:
+    """A synthetic detection whose head end is a bolt length from `tip` along head_yaw."""
+    b = BOLTS[bore]
+    h = np.array([math.cos(head_yaw), math.sin(head_yaw)])
+    head_end = np.asarray(tip, float) + h * (b["length"] + b["head"])
+    d = dict(base)
+    d.update(head_yaw=float(head_yaw), head_end=head_end.tolist(), tail_end=list(map(float, tip)),
+             xy=(0.5 * (head_end + np.asarray(tip))).tolist())
+    return d
+
+
+# ===================================================================== policy-side runner
+# run(policy, goal, obs, joints) is the SEAT_SKILLS entry for bore_m16 / bore_m24 / bore_m30. It drives the policy
+# through its own little state machine: the policy only needs a generic phase "skill" that calls
+# policy.skill.step(obs, joints, grip) whenever its queue is empty.
+
+MAX_TRIES = 3
+AXIS_AGREE = math.radians(25)      # close-up vs survey long axis: beyond this the close-up blob is not trusted
+WIDE_SLACK = 0.006                 # closed wider than the head + this: not a clean grasp across the bolt
+
+
+def _rgb(obs):
+    import base64, io
+    from PIL import Image
+    with Image.open(io.BytesIO(base64.b64decode(obs["images"]["wrist"]))) as im:
+        return np.asarray(im.convert("RGB"))
+
+
+def _axis_diff(a: float, b: float) -> float:
+    d = abs(_wrap(a - b)) % math.pi
+    return min(d, math.pi - d)
+
+
+class HoleRun:
+    """One bolt -> bore goal. States: look (close-up) -> grasp -> check (head / shank / nothing, probes) -> insert."""
+
+    def __init__(self, policy, goal: dict, trust_seat: bool = True):
+        self.p = policy
+        self.det = dict(goal["part"])
+        self.bore = goal.get("seat") or bore_for(self.det)
+        self.trust_seat = trust_seat
+        self.state = "start"
+        self.info = None
+        self.look_q = None
+
+    def say(self, msg):
+        self.p._say(f"hole skill: {msg}")
+
+    def _tries(self) -> int:
+        k = getattr(self.p, "_hole_tries", None)
+        return k[1] if k and k[0] == self.p.episode else 0
+
+    def _count_try(self):
+        self.p._hole_tries = (self.p.episode, self._tries() + 1)
+
+    def push(self, path):
+        for q, g in path:
+            self.p.queue.append((np.asarray(q, float), g))
+        if path:
+            self.p.gripper = path[-1][1]
+
+    def _back_to_survey(self, why: str):
+        from . import perception
+        self.say(why)
+        self.p._push(motion.joint_path(self.p._last_q(), perception.SURVEY_Q), 1.0); self.p._hold(6, 1.0)
+        self.p.phase = "survey" if self._tries() < MAX_TRIES else "done"
+        self.p.skill = None
+
+    def _finish(self):
+        """Bolt released over its bore: count it and go back to the survey for the next goal (if the policy plans
+        several), else done."""
+        if hasattr(self.p, "placed"):
+            self.p.placed += 1
+        self.p.phase = "survey" if getattr(self.p, "n_goals", None) else "done"
+        self.p.skill = None
+
+    def start(self, obs, joints):
+        if self._tries() >= MAX_TRIES:
+            self.say("out of tries"); self.p.phase = "done"; self.p.skill = None; return
+        look = inspect_path(self.p._last_q(), self.det["xy"])
+        self.p.phase = "skill"; self.p.skill = self
+        if look is None:
+            self._grasp(self.det); return
+        self.push([(q, 1.0) for q in look]); self.p._hold(4, 1.0)
+        self.look_q = look[-1]
+        self.state = "look"
+
+    def step(self, obs, joints, grip):
+        getattr(self, "_" + self.state)(obs, joints, grip)
+
+    def _look(self, obs, joints, grip):
+        from . import perception
+        if np.abs(joints - self.look_q).max() > 0.01:
+            self.p._hold(3); return
+        t0 = self.det
+        dets = perception.detect_parts(_rgb(obs), joints, local=True)
+        near = [d for d in dets if math.dist(d["xy"], t0["xy"]) < 0.05 and d["length"] > 0.02]
+        t = dict(max(near, key=lambda d: d["pixels"])) if near else dict(t0)
+        why = "found" if near else "missed"
+        # the arm's shadow falls on the close-up more than on the survey: when the two disagree on the axis, keep
+        # the look that saw more of the bolt (the close-up only if clearly longer)
+        if near and _axis_diff(t["axis_yaw"], t0["axis_yaw"]) > AXIS_AGREE and t["length"] < 1.1 * t0["length"]:
+            t, why = dict(t0), "disagreed with the survey on the axis; using the survey"
+        # shadows and the finger mask only ever cut a footprint short: the longer look is nearer the truth
+        t["length"] = max(t["length"], t0.get("length", 0.0))
+        self.say(f"close-up {why}: {[round(v, 3) for v in t['xy']]} len {t['length']:.3f} "
+                 f"head {math.degrees(t['head_yaw']):.0f} deg (survey {math.degrees(t0['head_yaw']):.0f})")
+        if not self.trust_seat:
+            self.bore = bore_for(t)
+        self.det = t
+        self._grasp(t)
+
+    def _grasp(self, det, head_flip: bool = False):
+        g = plan_grasp(self.p._last_q(), det, self.bore, head_flip=head_flip)
+        self.say(f"bolt {[round(v, 3) for v in det['xy']]} -> {self.bore}; head {math.degrees(det['head_yaw']):.0f} deg"
+                 f"; grasp plan {'ok' if g else 'FAILED'}")
+        if g is None:
+            self._back_to_survey("no grasp plan"); self._count_try(); return
+        path, self.info = g
+        self._count_try()
+        self.push(path)
+        self.state = "check"
+
+    def _release_and_survey(self, why):
+        self.push(plan_release(self.p._last_q(), self.info))
+        self._back_to_survey(why)
+
+    def _check(self, obs, joints, grip):
+        info, b = self.info, BOLTS[self.info["bore"]]
+        w = grip_width(grip)
+        head = head_in_grip(grip, info["bore"])
+        self.say(f"gripper {grip:.3f} (~{w * 1000:.0f} mm) after closing; head in grip: {head}, probes {info['probes']}")
+        widest = b["af"] if self.trust_seat else BOLTS["bore_m30"]["af"]   # untrusted size: a bigger head may come
+        if w > widest + WIDE_SLACK:
+            self._release_and_survey("closed wider than the head: not across the bolt; looking again"); return
+        if head is False and info["probes"] < 2:
+            probe = plan_probe(self.p._last_q(), info)
+            if probe is not None:
+                self.say("closed on the shank; probing toward the head")
+                self.push(probe); return
+        if head is None and info["probes"] > 0:
+            # shank, then nothing one probe further: the shank ends there, so that end is the tip
+            tip = tip_from_probes(info)
+            hd = _wrap(info["head_yaw"] + math.pi)
+            det = det_from_tip(tip, hd, info["bore"], self.det)
+            self.push(plan_release(self.p._last_q(), info))
+            self.say(f"the shank ends at {np.round(tip, 3).tolist()}: the head is the other way; re-grasping there")
+            self.det = det
+            if self._tries() < MAX_TRIES + 1:
+                self._grasp(det); return
+        if head is not True:
+            self._release_and_survey("no head in the grip; looking again"); return
+        was = info["bore"]
+        size_from_grip(info, grip)
+        if info["bore"] != was:
+            if self.trust_seat:     # the goal asked for `was`: holding another size means the wrong bolt (a decoy?)
+                new, info["bore"] = info["bore"], was
+                self._release_and_survey(f"the head in the grip fits {new}, not the goal's {was}; looking again")
+                return
+            self.say(f"the head in the grip is a {info['bore'][-3:]} head, not {was[-3:]}: going to {info['bore']}")
+        ins = plan_insert(self.p._last_q(), info, self.p.fixture)
+        if ins is None:
+            self._release_and_survey("insert plan failed"); return
+        from . import perception
+        self.push(ins)
+        self.p._push(motion.joint_path(self.p._last_q(), perception.SURVEY_Q), 1.0); self.p._hold(6, 1.0)
+        self.state = "done"
+
+    def _done(self, obs, joints, grip):
+        self.say(f"bolt released over {self.info['bore']}")
+        self._finish()
+
+
+def run(policy, goal: dict, obs, joints, trust_seat: bool = True) -> None:
+    """SEAT_SKILLS entry for bore_m16 / bore_m24 / bore_m30. goal = {part: survey detection, seat, kind, size}.
+    Queues motion on `policy` and sets policy.phase = "skill" (policy.skill = the runner)."""
+    HoleRun(policy, goal, trust_seat).start(obs, joints)
