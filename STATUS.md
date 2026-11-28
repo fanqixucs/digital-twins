@@ -1,4 +1,4 @@
-# Status (Sat 28 Nov, 15:50)
+# Status (Sat 28 Nov, 16:50)
 
 **In short:** the pipeline works end to end:
 1. the organisers' data trains on Modal
@@ -13,6 +13,20 @@ The fix is **sim-generated training data**, which Devin is building now.
 - model load 2.1 s; `/act` p50 118 ms, p95 131 ms; peak memory 8.5 GiB
 
 Next submission possible from ~15:05.
+
+## Latest results: real-only vs real + sim (new engine, protective stops ON; 2 public tasks x 4 seeds)
+| | **clean-real** (base + 82 clean real) | **clean-mix** (base + clean real + 258 sim) | **clean1** (chain + clean real + 258 sim) |
+|---|---|---|---|
+| Points (public mean) | 0 | 0 | **13.74** (tray 27.48: one **success**, 5.4 s, precision 100%, 109.87 pts) |
+| Closest gripper to target, tray | 19–45 cm | 5–19 cm | **0.5–18 cm** |
+| Parts touched / moved | never / 0 | once / ~1 cm | 3 of 4 tray attempts; one bolt carried 49 cm into the tray |
+| Protective stops | 0 | 5 (all flange speed 0.62–0.80 m/s) | 3 (flange speed) |
+
+**Reading:** real-only data never brings the arm within 19 cm of a part (it reaches for where parts were in the real
+recordings). The sim data is what makes it reach, grasp and score. What costs points now is **protective stops**: the arm
+presses into the fixture (600–950 N), contact holds it back while the command keeps moving, then it snaps past 0.6 m/s.
+**Fix in progress:** the policy tracks its commanded target and keeps it within ~3 cm of the real arm (gap guard) +
+flange speed cap 0.45 m/s + safety-box guard (`policy/safety.py`). Re-testing clean1 with it now.
 
 ## Results so far
 Each test = the 2 public tasks × 4 seeds = **8 attempts** of 60 s each, in the organisers' sim.
