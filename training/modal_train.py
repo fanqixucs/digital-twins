@@ -20,6 +20,7 @@ Checkpoints land on the Modal Volume "reality-check" under train/<tag>/checkpoin
 """
 
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -29,6 +30,9 @@ LEROBOT_VERSION = "0.7.0"      # = the judging image (runtime/locks/requirements
 VOL_PATH = "/vol"
 DATASET = "w3joe/reality-check-dataset"
 DATASET_REVISION = "v3.0"
+# Training GPU. The smoke run was GPU-bound (~0.9 s/step on an A10), so a faster chip = faster training.
+# Override per run: RC_GPU=A10 modal run ...   (H100 ~$3.95/h, A10 ~$1.10/h)
+GPU = os.environ.get("RC_GPU", "H100")
 
 image = (
     modal.Image.debian_slim(python_version="3.12")
@@ -82,7 +86,7 @@ def inspect_data():
 
 
 @app.function(
-    gpu="A10", cpu=8.0, memory=32768,
+    gpu=GPU, cpu=8.0, memory=32768,
     volumes={VOL_PATH: volume}, secrets=[hf_secret], timeout=6 * 60 * 60,
 )
 def train(
