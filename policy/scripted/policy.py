@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import io
 import math
+import os
 import time
 from collections import deque
 from typing import Any
@@ -40,6 +41,9 @@ HELD = (0.12, 0.92)    # proprio gripper after closing: ~0.07 = closed on nothin
 SETTLE_STEPS = 3       # let the arm (which lags its command ~1 step) reach the bottom before closing
 MAX_ATTEMPTS = 3
 CHUNK = 16
+# "stand the bolt upright in the tray": one mechanism - "hole_v2" (skill_hole.run_tray_standing, emilija/hole-v2)
+# or "main" (skill_hole.run + plan_stand_in_tray, origin/main 1b99226); RC_STAND_TRAY overrides for A/B runs
+STAND_TRAY = os.environ.get("RC_STAND_TRAY", "hole_v2")
 MAX_GOALS = 4          # never more placements than this (a task has 1-2; "every washer" a few)
 LOOK_Z = 0.22          # gripperframe height for close-up size checks ("the smaller bolt")
 WIDE_LOOKS = 3         # goal-copy hook: wide looks (perception_wide.extra_views) per episode
@@ -462,7 +466,7 @@ class ScriptedTray(Policy):
 
     @staticmethod
     def _stand_tray(goal):
-        return (goal["seat"] == "tray" and goal["kind"] == "bolt" and goal.get("pose") == "standing"
+        return (STAND_TRAY == "main" and goal["seat"] == "tray" and goal["kind"] == "bolt" and goal.get("pose") == "standing"
                 and goal["part"]["length"] > 0.075)
 
     def _try_stack_view(self, dets):
@@ -723,6 +727,9 @@ class ScriptedTray(Policy):
                 self.goal = goals[0]
             if goals and (goals[0]["seat"] != "tray" or self._stand_tray(goals[0])):
                 self._plan_seat(goals[0], obs, joints, [g for g in goals[1:] if g["seat"] != "tray"]); return
+            if goals and STAND_TRAY == "hole_v2" and goals[0].get("pose") == "standing" and goals[0]["kind"] == "bolt" \
+                    and skill_hole.run_tray_standing(self, goals[0], obs, joints) is not False:
+                return
             if goals:
                 self.todo = ["planned"] * len(goals)
                 self.target = goals[0]["part"]
