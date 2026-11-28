@@ -451,7 +451,23 @@ def plan_goals(instruction: str, dets: list[dict], fixture_pose=None, goal_image
     taken: set = set()
     if not wants:
         return _from_evidence(dets, ev)
-    for w in wants:
+    named = {w.kind for w in wants}
+    slots: list[list[dict]] = [[] for _ in wants]
+    # pass 1: wants whose own kind has candidates; pass 2 (goal images only): the rest may take a moving part of
+    # no recognised kind - never one that looks like another named kind
+    for fallback in (False, True):
+        for i, w in enumerate(wants):
+            if slots[i] or (fallback and ev is None):
+                continue
+            slots[i] = _plan_want(w, dets, fixture_pose, ev, used, taken, fallback, named)
+    for sl in slots:
+        goals += sl
+    return goals
+
+
+def _plan_want(w: Want, dets, fixture_pose, ev, used: set, taken: set, fallback: bool, named: set) -> list[dict]:
+    goals: list[dict] = []
+    if True:
         n = {"all": 99}.get(w.count, w.count) if isinstance(w.count, str) else int(w.count)
         cands = _candidates(dets, w.kind, used)
         if w.count == "all" and w.kind in ("nut", "washer", "bolt"):
@@ -460,9 +476,10 @@ def plan_goals(instruction: str, dets: list[dict], fixture_pose=None, goal_image
                 moving = [d for d in cands if (ev.part_change(d) or 0) > 0.15]
                 cands = moving or cands
         if ev is not None:
-            cands = _by_evidence(cands, dets, used, ev)
+            others = [d for d in dets if any(kind_scores(d)[k] >= 1.0 for k in named - {w.kind, "any"})]
+            cands = _by_evidence(cands, [d for d in dets if d not in others] if fallback else [], used, ev)
             if not cands:
-                continue          # nothing that the goal picture moves: placing a part that stays would risk a decoy
+                return []         # nothing that the goal picture moves: placing a part that stays would risk a decoy
         chosen = _pick(cands, w, w.kind, fixture_pose, ev, n)
         if w.count != "all" and isinstance(w.count, int) and w.count > 1:
             chosen = chosen[: w.count]
@@ -486,7 +503,7 @@ def _by_evidence(cands: list[dict], dets: list[dict], used: set, ev: GoalEvidenc
     """Goal parts leave their spot in the goal picture; decoys and clutter stay. Keep the candidates that move; if
     none of them does (the target was not recognised as its kind: a standing bolt seen as its head, a bolt broken
     in two blobs), take the unused part-sized detections that move."""
-    ch = {id(d): ev.part_change(d) for d in dets}
+    ch = {id(d): ev.part_change(d) for d in (*dets, *cands)}
     moved = [d for d in cands if ch[id(d)] > MOVED]
     if moved:
         return moved

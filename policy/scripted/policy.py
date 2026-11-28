@@ -254,12 +254,15 @@ class ScriptedTray(Policy):
     # seat name -> skill(policy, goal, obs, joints); teammates register hole / pocket skills here
     SEAT_SKILLS: dict = {}
 
-    def _plan_seat(self, goal, obs, joints, text) -> None:
-        """A hole / pocket goal: a registered skill for the seat, else the twin's fixture path (public task)."""
+    TWIN_GOALS = {("bolt", "bore_m16"), ("nut", "hex_m30")}   # what the twin's fixture plan does (public task 2)
+
+    def _plan_seat(self, goal, obs, joints, text, goals=()) -> None:
+        """A hole / pocket goal: a registered skill for the seat, else the twin's fixture path - only when the plan is
+        the public fixture task's (the twin always inserts the shorter bolt and the M30 nut: elsewhere a decoy)."""
         skill = self.SEAT_SKILLS.get(goal["seat"])
         if skill is not None:
             skill(self, goal, obs, joints); return
-        if plan_in_twin is not None and ("hole" in text or "pocket" in text):
+        if plan_in_twin is not None and {(g["kind"], g["seat"]) for g in goals} <= self.TWIN_GOALS:
             self._plan_fixture(obs, joints); return
         self._say(f"no skill for {goal['seat']}; holding still"); self.phase = "done"
 
@@ -327,7 +330,7 @@ class ScriptedTray(Policy):
                 self.n_goals = len(goals)
             self._say(f"plan ({self.placed}/{self.n_goals} placed): {planner.describe(goals)}")
             if goals and self.placed < self.n_goals and goals[0]["seat"] != "tray":
-                self._plan_seat(goals[0], obs, joints, text); return
+                self._plan_seat(goals[0], obs, joints, text, goals); return
             if goals and self.placed < self.n_goals:
                 if self.todo is None:
                     self.todo = ["planned"] * self.n_goals

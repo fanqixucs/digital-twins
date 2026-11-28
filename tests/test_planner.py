@@ -1,4 +1,7 @@
-"""Goal planner tests: an instruction table on synthetic detections, plus recorded engine scenes when present.
+"""Goal planner tests: an instruction table on synthetic detections, plus recorded engine scenes (step-0 and goal
+images as JPEG, cached fixture fit and survey detections) in tests/planner_scenes/ - or PLANNER_SCENES=<dir>.
+Scenes come from tests/planner_scenes/tools/capture.py (engine venv) then cache.py (policy deps); the hidden-style
+fixture tasks used are in tools/hidden_fixture_pack.json.
 
 Run: PYTHONPATH=rc_sdk:. uv run -q --no-project --with numpy --with opencv-python-headless --with pillow --with pytest \
        python -m pytest -q tests/test_planner.py
@@ -138,9 +141,19 @@ def test_recorded_scene(js):
     q0 = np.array(t["joint_pos0"])
     fixture = tuple(t["fixture_fit"])
     dets = t["survey_dets"]
-    cur = {k: d[f"cur_{k}"] for k in ("wrist", "left", "right") if f"cur_{k}" in d}
-    goal = {k: d[f"goal_{k}"] for k in ("wrist", "left", "right") if f"goal_{k}" in d}
+    def img(a):   # JPEG bytes (the checked-in scenes) or a decoded array
+        if a.ndim == 1:
+            import io
+            from PIL import Image
+            return np.asarray(Image.open(io.BytesIO(a.tobytes())).convert("RGB"))
+        return a
+    cur = {k: img(d[f"cur_{k}"]) for k in ("wrist", "left", "right") if f"cur_{k}" in d}
+    goal = {k: img(d[f"goal_{k}"]) for k in ("wrist", "left", "right") if f"goal_{k}" in d}
     for instr in (t["instruction"], ""):          # "": goal images only
         goals = planner.plan_goals(instr, dets, fixture, goal_images=goal, cams=cur, joint_pos=q0)
         got = sorted((min(t["parts"], key=lambda n: math.dist(t["parts"][n]["xy"], g["part"]["xy"])), g["seat"]) for g in goals)
-        assert got == sorted((g["part"], g["seat"]) for g in t["goals"]), instr
+        # a goal part perception never saw (no detection within 7 cm: a standing bolt projects off its base) cannot be planned; everything else must match
+        seen = [g for g in t["goals"] if any(math.dist(d["xy"], t["parts"][g["part"]]["xy"]) < 0.07 for d in dets)]
+        assert got == sorted((g["part"], g["seat"]) for g in seen), instr
+        goal_parts = {g["part"] for g in t["goals"]}
+        assert all(name in goal_parts for name, _ in got), f"decoy / clutter planned: {got}"
