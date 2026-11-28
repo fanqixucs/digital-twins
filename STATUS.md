@@ -1,4 +1,4 @@
-# Status (Sat 28 Nov, 14:00)
+# Status (Sat 28 Nov, 14:10)
 
 **In short:** the pipeline works end to end:
 1. the organisers' data trains on Modal
@@ -6,7 +6,10 @@
 3. their runner scores it
 
 But the model scores **0** so far, because it learned only from **real** camera footage and judging uses **sim** images.
-The fix is **sim-generated training data**, which Devin is building now. **Nothing submitted yet.**
+The fix is **sim-generated training data**, which Devin is building now.
+
+**Submissions:** run **#40** (14:10) = **stage 2 as a pipeline test**: does our code load and run in the judging image?
+Expected score ~0. Repo ref `6bf8a36`, model `digital-twins-rc/smolvla` @ `34a4472`. Next submission possible ~15:10.
 
 ## Results so far
 Each test = the 2 public tasks × 4 seeds = **8 attempts** of 60 s each, in the organisers' sim.
@@ -27,7 +30,7 @@ Timing is fine: ~0.2 s per call, ~23 s of the 60 s `/act` budget per attempt.
 
 ## Next
 1. Devin's first sim batch → **stage 3** (real + sim) → sim test.
-2. **Submit the first model that scores points.** Possibly one earlier test submission, just to prove our code loads in the judging image.
+2. **Submit the first model that scores points.** (The pipeline test, run #40, is in.)
 3. Then repeat every hour: more/varied sim data → train → test → submit if better.
 
 ## Where things are
