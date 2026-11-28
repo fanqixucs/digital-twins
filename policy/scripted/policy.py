@@ -318,6 +318,8 @@ class ScriptedTray(Policy):
         skill = self.SEAT_SKILLS.get(goal["seat"])
         if skill is not None:
             if skill(self, goal, obs, joints) is not False:
+                if self.phase == "done":        # the skill gave up
+                    fallback.engage(self, obs, joints, goal)
                 return
             self._say(f"{goal['seat']} skill declined")
         if plan_in_twin is not None and {(g["kind"], g["seat"]) for g in goals} <= self.TWIN_GOALS:
