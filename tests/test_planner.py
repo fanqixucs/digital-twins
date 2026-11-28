@@ -157,3 +157,51 @@ def test_recorded_scene(js):
         assert got == sorted((g["part"], g["seat"]) for g in seen), instr
         goal_parts = {g["part"] for g in t["goals"]}
         assert all(name in goal_parts for name, _ in got), f"decoy / clutter planned: {got}"
+
+
+# ------------------------------------------------------------------ v2: hidden-suite failures (h07-h15)
+def test_negation_and_only():
+    assert [w.kind for w in planner.parse_instruction("Move the bolt to the tray and leave the nuts.")] == ["bolt"]
+    assert run("Move the bolt to the tray and leave the nuts.", ("c_nut16", "bolt24", "c_nut20")) == [("bolt24", "tray")]
+    assert run("Place only the bolt in the tray.", ("c_nut12", "bolt30")) == [("bolt30", "tray")]
+
+
+def test_standing_pose():
+    for instr in ("Stand the bolt upright in the tray.", "Put the bolt in the tray head down, upright.",
+                  "Place the bolt in the tray standing on its head."):
+        goals = planner.plan_goals(instr, scene("bolt30", "c_nut16"), FIX)
+        assert [(g["part"]["label"], g["seat"], g.get("pose")) for g in goals] == [("bolt30", "tray", "standing")]
+    assert "pose" not in planner.plan_goals("Put the bolt in the tray.", scene("bolt30"), FIX)[0]
+
+
+SHAPES["washer20"] = (0.036, 0.035, 0.29)     # the M20 washer as a goal part ("both washers")
+
+
+@pytest.mark.parametrize("instr", ["Put both washers in the tray.", "Place the two washers in the tray.",
+                                   "Move every washer to the tray.", "Pick up the washers and drop them into the tray."])
+def test_both_washers(instr):
+    got = run(instr, ("washer33", "washer20", "c_nut12", "c_nut16"))
+    assert sorted(got) == [("washer20", "tray"), ("washer33", "tray")]
+
+
+def test_replan_skips_done_goals():
+    # h08: the nut is in hex_m24; the re-plan must not send the remaining bolt (or anything) to hex_m24 as "the nut"
+    instr = "Seat the nut in the hex pocket that matches its size, then insert the bolt into the hole that matches its size."
+    first = planner.plan_goals(instr, scene("nut24", "bolt30"), FIX)
+    assert [(g["part"]["label"], g["seat"]) for g in first] == [("nut24", "hex_m24"), ("bolt30", "bore_m30")]
+    done = [{"kind": "nut", "seat": "hex_m24"}]
+    again = planner.plan_goals(instr, scene("bolt30"), FIX, done=done)
+    assert [(g["part"]["label"], g["seat"]) for g in again] == [("bolt30", "bore_m30")]
+    # h07: bolt placed; the nut (standing on a flat, elongated) must not be taken as "the bolt" again
+    instr = "Insert the bolt into the hole that matches its size, then seat the nut in the hex pocket that matches its size."
+    again = planner.plan_goals(instr, scene("nut36"), FIX, done=[{"kind": "bolt", "seat": "bore_m24"}])
+    assert [(g["part"]["label"], g["seat"]) for g in again] == [("nut36", "hex_m36")]
+    # everything placed: nothing left
+    assert planner.plan_goals(instr, scene("c_nut12"), FIX, done=[{"kind": "bolt", "seat": "bore_m24"},
+                                                                  {"kind": "nut", "seat": "hex_m36"}]) == []
+
+
+def test_every_washer_after_one_placed():
+    got = planner.plan_goals("Move every washer to the tray.", scene("washer20", "c_nut12"), FIX,
+                             done=[{"kind": "washer", "seat": "tray"}])
+    assert [(g["part"]["label"], g["seat"]) for g in got] == [("washer20", "tray")]
