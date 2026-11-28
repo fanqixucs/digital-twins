@@ -619,6 +619,31 @@ SIZE_SELECTORS = ("small", "large", "middle")
 SIZE_MARGIN = 0.008  # require a measurable difference from other detections of this kind
 
 
+def shorter_tray_bolt_want(text: str, evidence: GoalEvidence | None) -> bool:
+    wants = parse_instruction(text)
+    return evidence is not None and bool(evidence.filled(["tray"])) and len(wants) == 1 and (
+        wants[0].kind, wants[0].select, wants[0].seat, wants[0].count) == ("bolt", "small", "tray", 1)
+
+
+def recover_shorter_tray_bolt(dets, local, fixture_pose, evidence: GoalEvidence) -> list[dict]:
+    """Use a shadow-tolerant view only when it reveals a shorter bolt at a uniquely moving source."""
+    survey = _clean(dets, fixture_pose)
+    rivals = [d for d in survey if kind_scores(d)["bolt"] == 1.0]
+    if not rivals or not all(evidence.part_change(d) < STAYS for d in rivals):
+        return []
+    moving = [d for d in _clean(local, fixture_pose)
+              if kind_scores(d)["bolt"] == 1.0 and evidence.part_change(d) > MOVED]
+    if len(moving) != 1:
+        return []
+    d = moving[0]
+    if not any(p["hole"] <= 0.05 and math.dist(p["xy"], d["xy"]) < TRACK_R for p in survey):
+        return []
+    if any(r["length"] - d["length"] < SIZE_MARGIN or math.dist(r["xy"], d["xy"]) < TRACK_R for r in rivals):
+        return []
+    return [{"part": d, "seat": "tray", "kind": "bolt", "seat_from": "size", "size": size_of(d, "bolt"),
+             "shadow_recovered": True}]
+
+
 def _size_selection_agrees(d: dict, w: Want, candidates: list[dict]) -> bool:
     value = _metric(d, w.kind)
     differences = [value - _metric(other, w.kind) for other in candidates if d is not other]
