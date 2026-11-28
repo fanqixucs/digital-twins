@@ -24,6 +24,7 @@ Each test = the 2 public tasks × 4 seeds = **8 attempts** of 60 s each, in the 
 | stage 3a | +1,500 steps from stage 2 on **sim tray v2 only** (10 min) | 0 / 4 tray attempts | **Now goes to the actual part within 2 s** (2–11 cm sideways, was 24–44 cm) and tries to grasp, but misses; then presses into the tray/fixture (204–342 N) |
 | **clean1** | from stage 3a; **82 clean real** episodes (8 bad ones removed: 33, 42, 46, 48, 51, 56, 66, 88, 0-based) **+ 258 sim tray** (`rc-sim-002-tray`, `rc-sim-003-tray`); B200 | training → sim test | A/B: real + sim |
 | **clean-real** | from the SmolVLA base; the **same 82 clean real** episodes, **no sim**; B200 | training → sim test | A/B: real only |
+| **clean-mix** | from the SmolVLA base; **82 clean real + 258 sim tray** (same data as clean1, clean lineage); B200 | training → sim test | A/B: real + sim |
 
 Timing is fine: ~0.2 s per call, ~23 s of the 60 s `/act` budget per attempt.
 
