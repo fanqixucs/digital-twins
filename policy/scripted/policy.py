@@ -446,7 +446,7 @@ class ScriptedTray(Policy):
             return False
         done = {g["seat"] for g in self.done_goals if g.get("seat")}
         if self.evidence is not None:
-            need = perception_wide.unexplained(self.evidence, dets, self.fixture, done)
+            need = perception_wide.unexplained(self.evidence, dets, self.fixture, done) or (not goals and not self.placed)
         else:
             need = not goals and not self.placed
         if not need:

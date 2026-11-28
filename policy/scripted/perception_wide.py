@@ -80,7 +80,23 @@ def unexplained(ev, dets: list[dict], fixture_pose, done_seats=()) -> bool:
         ch = ev.part_change(d)
         if ch == ch and ch > planner.MOVED and max(d["length"], d["width"]) > 0.016:
             moving += 1
+            if near_pads(d):         # a goal part half under a finger pad: its size / kind are guesses
+                return True
     return moving < len(filled) + (1 if tray and not filled else 0)
+
+
+@lru_cache(maxsize=1)
+def _pads() -> np.ndarray:
+    import cv2
+    return cv2.dilate(perception._robot_mask().astype(np.uint8), np.ones((31, 31), np.uint8)).astype(bool)
+
+
+def near_pads(d: dict) -> bool:
+    """The detection touches the finger pads' image region (within ~15 px): partly hidden in this view."""
+    if d.get("view", 0) != 0 or "uv" not in d:
+        return False
+    u, v = int(min(max(d["uv"][0], 0), 639)), int(min(max(d["uv"][1], 0), 359))
+    return bool(d.get("cut")) and bool(_pads()[max(0, v - 25):v + 26, max(0, u - 25):u + 26].any())
 
 
 def find_parts_everywhere(views: list[tuple[np.ndarray, object]]) -> list[dict]:
