@@ -21,7 +21,7 @@ from PIL import Image
 
 from rc_sdk.policy import Policy
 
-from . import geom, ik, motion, perception, planner, skill_hole, skill_pocket, skill_washer
+from . import fallback, geom, ik, motion, perception, planner, skill_hole, skill_pocket, skill_washer
 
 try:
     from twin import EMPTY_GRIPPER, plan_in_twin
@@ -178,6 +178,7 @@ class ScriptedTray(Policy):
         self.measured = None
         self.memo = None
         self.skill = None
+        self.fb = self.fb_goal = None  # fallback.py state; the planner goal a skill is working on
         self.log: list[str] = []
         self.evidence = None       # planner.GoalEvidence from the step-0 vs goal images
         self.n_goals = None        # placed + remaining goals at the latest survey
@@ -360,14 +361,17 @@ class ScriptedTray(Policy):
     def _plan_seat(self, goal, obs, joints, text, goals=()) -> None:
         """A hole / pocket goal: a registered skill for the seat, else the twin's fixture path - only when the plan is
         the public fixture task's (the twin always inserts the shorter bolt and the M30 nut: elsewhere a decoy)."""
+        if (goal := fallback.next_goal(self, goal, goals)) is None:
+            return
         skill = self.SEAT_SKILLS.get(goal["seat"])
+        self.fb_goal = goal
         if skill is not None:
             if skill(self, goal, obs, joints) is not False:
                 return
             self._say(f"{goal['seat']} skill declined")
         if plan_in_twin is not None and {(g["kind"], g["seat"]) for g in goals} <= self.TWIN_GOALS:
             self._plan_fixture(obs, joints); return
-        self._say(f"no skill for {goal['seat']}; holding still"); self.phase = "done"
+        self._say(f"no skill for {goal['seat']}"); fallback.engage(self, obs, joints, goal)
 
     def _plan_fixture(self, obs, joints) -> None:
         dets = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints)
@@ -419,6 +423,8 @@ class ScriptedTray(Policy):
             self.refused = False
             if self._recover():
                 return
+        if self.phase == "done":            # finished or gave up: fallback.py checks the seats and retries
+            fallback.on_done(self, obs, joints)
         if self.phase == "start":
             t0 = time.time()
             (x, y, yaw), score = perception.fit_fixture(_rgb(obs["images"]["wrist"]), joints)
@@ -441,6 +447,7 @@ class ScriptedTray(Policy):
             else:
                 if np.abs(joints - np.asarray(perception.SURVEY_Q)).max() > 0.01:
                     self._hold(4); return
+                fallback.watch(self, obs)
                 dets = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints)
                 bolts = [d for d in dets if d["hole"] <= 0.05 and d["length"] > 0.025]
                 if len(bolts) > 1 and any(w in text + " " for w in SIZE_WORDS):
@@ -480,7 +487,7 @@ class ScriptedTray(Policy):
             if "tray" not in text.replace("nearer the tray", ""):
                 if plan_in_twin is not None and ("hole" in text or "pocket" in text):
                     self._plan_fixture(obs, joints); return
-                self._say(f"not a tray task ({text[:60]!r}); holding still"); self.phase = "done"; return
+                self._say(f"not a tray task ({text[:60]!r})"); fallback.engage(self, obs, joints); return
             if self.todo is None or "planned" in self.todo:
                 self.todo = _kinds(text)[: len(self.todo)] if self.todo else _kinds(text)
             if not self.todo:
@@ -526,6 +533,8 @@ class ScriptedTray(Policy):
                 self.skill.step(obs, joints, grip)
             else:                               # pocket skill: a function(policy, obs, joints)
                 self.skill(self, obs, joints)
+        elif self.phase.startswith("fb_"):
+            fallback.step(self, obs, joints)
         elif self.phase == "twin":
             if self.gripper < 0.5 and grip <= EMPTY_GRIPPER:        # closed on nothing: re-perceive and re-plan
                 self._say(f"twin grasp empty (gripper {grip:.2f}); re-planning")
