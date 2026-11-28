@@ -227,6 +227,8 @@ def _review(p, obs, joints) -> None:
         from . import skill_pocket
         fb["rounds"] += 1
         p.placed = max(0, min(placed, n - len(missing))) if seats else placed
+        if n and p.todo is not None:                 # the tray path pops one entry per placement
+            p.todo = ["planned"] * max(1, n - p.placed)
         p._hole_tries = None
         st = skill_pocket._state(p); st.attempts = st.knocks = 0
         p.attempts, p.blocked, p.skill, p.measured = 0, False, None, None
