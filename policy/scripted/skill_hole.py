@@ -16,6 +16,7 @@ Waypoints are absolute joint targets, one per 20 Hz step, as (q, gripper) with g
 from __future__ import annotations
 
 import math
+import time
 
 import numpy as np
 
@@ -315,7 +316,7 @@ def _ry(t: float) -> np.ndarray:
     return np.array([[c, 0.0, s_], [0.0, 1.0, 0.0], [-s_, 0.0, c]])
 
 
-def plan_insert(q0, info: dict, fixture, insert_step: float = INSERT_STEP):
+def plan_insert(q0, info: dict, fixture, insert_step: float = INSERT_STEP, dpsis=None):
     """From a closed grasp (gripper at q0, just lifted): carry, re-orient head-up, insert into the bore, release,
     retreat. Returns waypoints or None."""
     bore = info["bore"]; b = BOLTS[bore]                      # the bolt's size (its geometry)
@@ -336,7 +337,7 @@ def plan_insert(q0, info: dict, fixture, insert_step: float = INSERT_STEP):
     if up is None:
         return None
     q = up[-1] if up else q
-    for dpsi in DPSI_DEG:
+    for dpsi in (dpsis or info.get("dpsis") or DPSI_DEG):
         psi = fyaw + math.radians(dpsi)
         a = np.array([math.cos(psi), math.sin(psi), 0.0])      # approach (horizontal)
         x = np.array([0.0, 0.0, info["sigma"]])                # head (along sigma * x) points up
@@ -789,9 +790,52 @@ class HoleRun:
         if g is None:
             self._back_to_survey("no grasp plan"); self._count_try(); return
         path, self.info = g
+        self._twin_rank(path, det)
         self._count_try()
         self.push(path)
         self.state = "check"
+
+    def _twin_rank(self, path, det):
+        """Simulate before acting (Devin's twin.check): plan the insert for up to 3 approach headings from the end of
+        this grasp, replay grasp + insert in the twin, and try first the heading the twin seats. Without the twin
+        (not importable / no scene) the default heading order stays."""
+        try:
+            from . import twin_check
+        except Exception as exc:
+            self.say(f"no twin check ({exc!r})")
+            return
+        if twin_check.check is None or self.bore != self.seat:
+            self.say(f"no twin check ({'twin not importable' if twin_check.check is None else 'bolt size not the seat'})")
+            return
+        t0 = time.monotonic()
+        try:
+            scn = twin_check.scene(self.p.fixture, self.p._last_q(), self.p.gripper,
+                                   {"seat": self.seat, "kind": "bolt", "size": int(self.bore[-2:])}, det)
+        except Exception as exc:      # the twin is advisory: never let it break the skill
+            self.say(f"no twin check ({exc!r})"); return
+        if scn is None:
+            self.say("no twin check: no scene"); return
+        # plan and check one heading at a time; stop at the first the twin seats (usually the first)
+        tried = []
+        for dpsi in DPSI_DEG:
+            if len(tried) >= twin_check.MAX_CANDIDATES or time.monotonic() - t0 > twin_check.BUDGET_S:
+                break
+            ins = plan_insert(path[-1][0], {**self.info, "seat": self.seat}, self.p.fixture, dpsis=(dpsi,))
+            if not ins:
+                continue
+            tried.append(dpsi)
+            try:
+                v = twin_check.check(path + ins, scn)
+            except Exception as exc:
+                self.say(f"twin check failed ({exc!r}); default order"); return
+            self.p._say(f"twin check: heading {dpsi} -> seated {v['seated']} ({v['seconds']:.2f}s, collisions "
+                        f"{v['collisions']}{', protective stop' if v['protective_stop'] else ''})")
+            if v["seated"]:
+                if dpsi != DPSI_DEG[0]:
+                    self.info["dpsis"] = [dpsi] + [d for d in DPSI_DEG if d != dpsi]
+                self.say(f"insert heading {dpsi} first ({time.monotonic() - t0:.1f}s with the twin)")
+                return
+        self.say(f"the twin seats none of {tried}; default order ({time.monotonic() - t0:.1f}s)")
 
     def _release_and_survey(self, why):
         self.push(plan_release(self.p._last_q(), self.info))
