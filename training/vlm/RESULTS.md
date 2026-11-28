@@ -80,6 +80,30 @@ Rule-planner gaps found by the extra packs, with rule / Qwen+refine out of 6 see
   `RC_VLM=0` is set. The policy then behaves exactly as without the hook.
 - GPU smoke test of the whole policy: see "Smoke test" below.
 
+## Smoke test (training/vlm/modal_smoke.py, L40S, RC_WEIGHTS_DIR=/weights, HF_HUB_OFFLINE=1, contestant engine)
+
+Timing: cold Qwen load() took 17.9 s, including the warm-up. Each Qwen call took 1.9-3.3 s. The worst cumulative
+/act time per episode was 9.5 s, against 5.7 s with the hook off; the budget is 90 s. There were no errors.
+
+| episode | hook off | fallback+refine | note |
+|---|---|---|---|
+| h05_nut_m30_to_pocket s5 | 0 | 83 (success) | rule plan empty, Qwen rescued it |
+| h07_bolt_then_nut s1 | 9.3 | 0 | the known fallback regression (Qwen called the bolt a nut) |
+| x04_small_nut_big_pocket s5 | 0 | 0 | VLM plan right (nut -> hex_m36), the pocket skill did not finish |
+| x01_washer_over_bore s5 | 0 | 0 | VLM plan right (washer -> bore_m30), no washer-over-bore skill |
+| x07_washer_on_standing_bolt s0 | 0 | 0 | VLM plan right (washer -> on bolt), no skill, so it holds |
+| bolt_to_tray s0 (public) | 0 | 0 | fails with the hook off too on this engine, so not caused by the hook |
+
+Fallback paths were unit-checked through `ScriptedTray._vlm_goals`:
+
+- No runner: the rule plan is used unchanged.
+- generate() raising (simulated CUDA OOM): the rule plan.
+- An unparseable reply: the rule plan.
+- A broken hook context: the hook's try/except returns the rule goals.
+
+Modal cost for all of the above (download, 162+54 Qwen calls, 2 smoke runs): about $0.70 per `modal billing
+report`.
+
 ## Reproduce / use from another worktree
 
 You need a python with mujoco 4.0.1, opencv, pillow and scipy (the engine venv has no opencv):
