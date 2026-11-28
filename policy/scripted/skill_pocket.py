@@ -346,6 +346,7 @@ class _State:
     def __init__(self, episode):
         self.episode, self.attempts, self.knocks = episode, 0, 0
         self.target, self.look_q, self.seat = None, None, None
+        self.goal_seat, self.fixed_seat = None, False
 
 
 def _state(policy) -> _State:
@@ -381,13 +382,57 @@ def _fmt(d) -> dict:
     return {k: (round(v, 4) if isinstance(v, float) else v) for k, v in d.items() if k != "all"}
 
 
+_SIZE_SEAT = {24: "hex_m24", 30: "hex_m30", 36: "hex_m36"}
+EVIDENCE_MIN = 0.08       # goal-image change of a pocket that marks it as the goal's (planner "filled" uses 0.25)
+
+
+def seat_is_fixed(goal: dict, evidence=None) -> bool:
+    """Did the goal's pocket come from the goal image or the instruction (keep it), not from the nut's size?
+    goal["seat_from"] ("evidence" / "text" / "size") when the planner gives it; else the pocket the goal image
+    changes most (planner.GoalEvidence.seat_change >= EVIDENCE_MIN); else a pocket that is not the one the planner's own size estimate maps to
+    must have come from evidence or text."""
+    src = goal.get("seat_from")
+    if src is not None:
+        return src in ("evidence", "text")
+    seat, size = goal.get("seat"), goal.get("size")
+    try:
+        ch = getattr(evidence, "seat_change", None) or {}
+        pockets = {k: v for k, v in ch.items() if k in _SIZE_SEAT.values()}
+        if pockets and seat in pockets and pockets[seat] >= EVIDENCE_MIN and pockets[seat] >= max(pockets.values()):
+            return True               # the goal image changes this pocket most (weakly too: a small nut shows less)
+    except Exception:  # pragma: no cover - evidence is optional
+        pass
+    if seat not in _SIZE_SEAT.values() or size is None:
+        return False
+    return _SIZE_SEAT.get(int(round(size))) != seat
+
+
+def pocket_af(seat: str) -> float:
+    return float(geom.G()["seats_in_fixture_frame"][seat]["across_flats"])
+
+
+def choose_seat(kind: str, goal_seat: str | None, fixed: bool) -> str:
+    """The pocket to use for a nut of the measured `kind`. A fixed goal pocket (goal image / instruction) is kept when
+    the nut fits it (smaller or equal: the engine allows a small nut loose in a bigger pocket); a larger nut never
+    goes into a smaller pocket (its own-size pocket instead). Without a fixed pocket: the nut's own-size pocket."""
+    own = NUTS[kind][2]
+    if goal_seat in _SIZE_SEAT.values():
+        fits = NUTS[kind][0] < pocket_af(goal_seat)
+        if fixed and fits:
+            return goal_seat
+        if own is None and fits:          # a kit nut with no pocket of its own (M12-M20): the goal's, if it fits
+            return goal_seat
+    return own or goal_seat or "hex_m30"
+
+
 def run(policy, goal: dict, obs, joints) -> None:
     """Start the skill for goal = {part: survey detection (xy, flat_yaw, hole, width, axis_yaw), seat: hex_mXX, ...}."""
     st = _state(policy)
     det = goal["part"]
     if st.attempts >= MAX_ATTEMPTS:
         policy._say("pocket: out of attempts"); policy.phase = "done"; return
-    st.seat = goal.get("seat")
+    st.seat = st.goal_seat = goal.get("seat")
+    st.fixed_seat = seat_is_fixed(goal, getattr(policy, "evidence", None))
     st.target = {"xy": list(det["xy"]), "flat_yaw": det.get("flat_yaw", 0.0), "survey": det,
                  "standing": det.get("hole", 1.0) < 0.03 and det.get("width", 1.0) < 0.04 and st.knocks < MAX_KNOCKS}
     steps = plan_look(policy._last_q(), det["xy"])
@@ -430,7 +475,7 @@ def _look_and_pick(policy, obs, joints) -> None:
         m = {"xy": st.target["xy"], "flat_yaw": st.target["flat_yaw"],
              "kind": next((k for k, v in NUTS.items() if v[2] == st.seat), "nut_m30")}
     elif st.seat and NUTS[m["kind"]][2] != st.seat:
-        policy._say(f"pocket: close-up says {m['kind']}, plan said {st.seat}; using the close-up size")
+        policy._say(f"pocket: close-up says {m['kind']}, plan said {st.seat}")
     st.target.update(m)
     steps, _R = plan_pick(policy._last_q(), st.target)
     if steps is None:
@@ -447,7 +492,10 @@ def _check_and_insert(policy, obs, joints) -> None:
         policy._say(f"pocket: grasp missed (gripper {grip:.2f}); attempt {st.attempts}/{MAX_ATTEMPTS}")
         _to_survey(policy, "survey" if st.attempts < MAX_ATTEMPTS else "done")
         return
-    st.seat = NUTS[st.target["kind"]][2] or st.seat
+    st.seat = choose_seat(st.target["kind"], st.goal_seat, st.fixed_seat)
+    if st.seat != st.goal_seat:
+        policy._say(f"pocket: {st.target['kind']} -> {st.seat} (goal said {st.goal_seat}, "
+                    f"{'fixed' if st.fixed_seat else 'by size'})")
     if not POCKET_LOOK:
         _insert(policy, st, None); return
     steps = plan_look_pocket(policy._last_q(), policy.fixture, st.seat)
