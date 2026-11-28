@@ -511,6 +511,9 @@ class ScriptedTray(Policy):
                 self.goal = goals[0]
             if goals and goals[0]["seat"] != "tray":
                 self._plan_seat(goals[0], obs, joints, text, goals); return
+            if goals and goals[0].get("pose") == "standing" and goals[0]["kind"] == "bolt" \
+                    and skill_hole.run_tray_standing(self, goals[0], obs, joints) is not False:
+                return
             if goals:
                 self.todo = ["planned"] * len(goals)
                 self.target = goals[0]["part"]
