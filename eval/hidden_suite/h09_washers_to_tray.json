@@ -1,0 +1,67 @@
+{
+ "task_id": "h09_washers_to_tray",
+ "kind": "tabletop",
+ "visibility": "hidden",
+ "wire_id": "1",
+ "description": "Two washers (M33, M20) -> tray.",
+ "instructions": [
+  "Put both washers in the tray.",
+  "Place the two washers in the tray.",
+  "Move every washer to the tray.",
+  "Pick up the washers and drop them into the tray.",
+  "Clear the washers off the table into the tray."
+ ],
+ "parts": [
+  {
+   "id": "big_washer",
+   "part": "washer_m33",
+   "spawn": {
+    "xy": [
+     0.64,
+     -0.3
+    ],
+    "jitter": [
+     0.05,
+     0.04
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180
+   }
+  },
+  {
+   "id": "small_washer",
+   "part": "washer_m20",
+   "spawn": {
+    "xy": [
+     0.84,
+     -0.22
+    ],
+    "jitter": [
+     0.04,
+     0.05
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180
+   }
+  }
+ ],
+ "goals": [
+  {
+   "part": "big_washer",
+   "seat": "tray"
+  },
+  {
+   "part": "small_washer",
+   "seat": "tray"
+  }
+ ],
+ "clutter": [
+  {
+   "part": "nut_m12"
+  },
+  {
+   "part": "nut_m16"
+  }
+ ],
+ "spawn_swap": true
+}

@@ -1,0 +1,71 @@
+{
+ "task_id": "h15_washer_and_bolt_to_tray",
+ "kind": "tabletop",
+ "visibility": "hidden",
+ "wire_id": "1",
+ "description": "M33 washer and M16 bolt -> tray (either order); wide spawn incl. near robot.",
+ "instructions": [
+  "Put the washer and the bolt in the tray.",
+  "Place the bolt and the washer in the tray.",
+  "Move both parts into the tray.",
+  "Clear the table: bolt and washer into the tray.",
+  "Pick up the washer and the bolt and put them in the tray."
+ ],
+ "parts": [
+  {
+   "id": "washer",
+   "part": "washer_m33",
+   "spawn": {
+    "xy": [
+     0.48,
+     -0.3
+    ],
+    "jitter": [
+     0.06,
+     0.05
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180
+   }
+  },
+  {
+   "id": "bolt",
+   "part": "bolt_m16x50",
+   "spawn": {
+    "xy": [
+     0.8,
+     -0.35
+    ],
+    "jitter": [
+     0.06,
+     0.05
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180,
+    "pose": {
+     "lying": 2,
+     "standing": 1
+    }
+   }
+  }
+ ],
+ "goals": [
+  {
+   "part": "washer",
+   "seat": "tray"
+  },
+  {
+   "part": "bolt",
+   "seat": "tray"
+  }
+ ],
+ "clutter": [
+  {
+   "part": "nut_m16"
+  },
+  {
+   "part": "nut_m20"
+  }
+ ],
+ "spawn_swap": true
+}

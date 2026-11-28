@@ -1,0 +1,84 @@
+{
+ "task_id": "h10_larger_bolt_to_bore",
+ "kind": "tabletop",
+ "visibility": "hidden",
+ "wire_id": "1",
+ "description": "M16 and M30 bolts; 'larger' -> bore_m30; M16 is a decoy for every bore.",
+ "instructions": [
+  "Insert the larger bolt into the hole that matches its size.",
+  "Put the bigger bolt in its matching hole.",
+  "Seat the longer bolt in the hole it fits.",
+  "Insert the larger of the two bolts into its hole.",
+  {
+   "text": "Insert the bolt nearer the robot into the hole that matches its size.",
+   "when": [
+    "nearest:big_bolt:robot"
+   ]
+  },
+  {
+   "text": "Put the bolt nearer the tray into its matching hole.",
+   "when": [
+    "nearest:big_bolt:tray"
+   ]
+  }
+ ],
+ "parts": [
+  {
+   "id": "big_bolt",
+   "part": "bolt_m30x100",
+   "spawn": {
+    "xy": [
+     0.66,
+     -0.37
+    ],
+    "jitter": [
+     0.04,
+     0.02
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180,
+    "pose": {
+     "lying": 3,
+     "leaning": 1
+    }
+   }
+  },
+  {
+   "id": "small_bolt",
+   "part": "bolt_m16x50",
+   "spawn": {
+    "xy": [
+     0.7,
+     -0.17
+    ],
+    "jitter": [
+     0.04,
+     0.02
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180,
+    "pose": {
+     "lying": 3,
+     "leaning": 1
+    }
+   }
+  }
+ ],
+ "goals": [
+  {
+   "part": "big_bolt",
+   "seat": "bore_m30"
+  }
+ ],
+ "decoys": [
+  {
+   "part": "small_bolt",
+   "not_in": [
+    "bore_m16",
+    "bore_m24",
+    "bore_m30"
+   ]
+  }
+ ],
+ "spawn_swap": true
+}

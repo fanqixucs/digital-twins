@@ -1,0 +1,57 @@
+{
+ "task_id": "h02_m24_to_bore",
+ "kind": "tabletop",
+ "visibility": "hidden",
+ "wire_id": "1",
+ "description": "M24x70 bolt lying/standing/leaning, spawn on the far (+x) -y corner -> 28 mm bore.",
+ "instructions": [
+  "Insert the bolt into the hole that matches its size.",
+  "Put the bolt into the hole it fits.",
+  "Seat the M24 bolt in its bore.",
+  "Stand the bolt in the matching hole.",
+  "Find the hole that fits the bolt and insert it."
+ ],
+ "parts": [
+  {
+   "id": "bolt",
+   "part": "bolt_m24x70",
+   "spawn": {
+    "xy": [
+     0.85,
+     -0.2
+    ],
+    "jitter": [
+     0.06,
+     0.06
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180,
+    "pose": {
+     "lying": 1,
+     "standing": 1,
+     "leaning": 1
+    }
+   }
+  }
+ ],
+ "goals": [
+  {
+   "part": "bolt",
+   "seat": "bore_m24"
+  }
+ ],
+ "clutter": [
+  {
+   "part": "nut_m12"
+  },
+  {
+   "part": "nut_m16"
+  },
+  {
+   "part": "nut_m20"
+  },
+  {
+   "part": "washer_m12"
+  }
+ ]
+}

@@ -1,0 +1,82 @@
+{
+ "task_id": "h11_smaller_bolt_to_tray",
+ "kind": "tabletop",
+ "visibility": "hidden",
+ "wire_id": "1",
+ "description": "M16 and M24 bolts; 'smaller' -> tray; the M24 must stay out of it.",
+ "instructions": [
+  "Put the smaller bolt in the tray.",
+  "Place the smaller of the two bolts in the tray.",
+  "Move the shorter bolt into the tray.",
+  "Pick up the small bolt and drop it in the tray.",
+  {
+   "text": "Put the bolt nearer the robot in the tray.",
+   "when": [
+    "nearest:small_bolt:robot"
+   ]
+  },
+  {
+   "text": "Move the bolt nearer the tray into it.",
+   "when": [
+    "nearest:small_bolt:tray"
+   ]
+  }
+ ],
+ "parts": [
+  {
+   "id": "small_bolt",
+   "part": "bolt_m16x50",
+   "spawn": {
+    "xy": [
+     0.62,
+     -0.17
+    ],
+    "jitter": [
+     0.05,
+     0.03
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180,
+    "pose": {
+     "lying": 2,
+     "standing": 1
+    }
+   }
+  },
+  {
+   "id": "large_bolt",
+   "part": "bolt_m24x70",
+   "spawn": {
+    "xy": [
+     0.62,
+     -0.37
+    ],
+    "jitter": [
+     0.05,
+     0.03
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180,
+    "pose": {
+     "lying": 2,
+     "standing": 1
+    }
+   }
+  }
+ ],
+ "goals": [
+  {
+   "part": "small_bolt",
+   "seat": "tray"
+  }
+ ],
+ "decoys": [
+  {
+   "part": "large_bolt",
+   "not_in": [
+    "tray"
+   ]
+  }
+ ],
+ "spawn_swap": true
+}
