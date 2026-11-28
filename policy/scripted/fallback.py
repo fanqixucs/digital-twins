@@ -194,7 +194,7 @@ def seated(p, obs, joints, seats) -> set[str]:
     out = set()
     for s in seats:
         ch = ev.change_at(seat_world(p.fixture, s), SEAT_R.get(s, 0.018))
-        if not ch == ch or ch > SEATED:              # no view of it: count it (never re-pick a placed part)
+        if ch > SEATED:                              # nan (no view of it) is not counted
             out.add(s)
     return out
 
