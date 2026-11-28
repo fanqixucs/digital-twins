@@ -180,7 +180,22 @@ def detect_parts(rgb: np.ndarray, joint_pos, fixture_pose=None, plane_dz: float 
         cv2.drawContours(filled, cnts, -1, 1, -1)
         hole = float(filled.sum() - blob.sum()) / max(1.0, float(filled.sum()))
         px_area = (geom.to_plane(T, f, np.array([[320.0, 180.0], [321.0, 180.0], [320.0, 181.0]]), TABLE_Z + plane_dz))
-        out.append({"xy": c.tolist(), "axis_yaw": float(math.atan2(ax[1], ax[0])), "length": float(proj.max() - proj.min()),
+        # signed bolt direction: the head end of the footprint is wider than the tip end
+        lo, hi = proj.min(), proj.max(); band = 0.25 * (hi - lo)
+        w_hi = np.ptp(perp[proj > hi - band]) if (proj > hi - band).sum() > 2 else 0.0
+        w_lo = np.ptp(perp[proj < lo + band]) if (proj < lo + band).sum() > 2 else 0.0
+        head_yaw = float(math.atan2(ax[1], ax[0])) if w_hi >= w_lo else float(math.atan2(-ax[1], -ax[0]))
+        # hex flats: 6-fold mean direction of the outline's edge normals (in the table plane)
+        flat_yaw = 0.0
+        if cnts:
+            cpts = cnts[0][:, 0, :].astype(float)
+            if len(cpts) >= 6:
+                Q = geom.to_plane(T, f, cpts, TABLE_Z + plane_dz)[:, :2]
+                e = np.roll(Q, -1, 0) - Q; L = np.linalg.norm(e, axis=1)
+                nrm = np.arctan2(-e[:, 0], e[:, 1])
+                flat_yaw = float(math.atan2((L * np.sin(6 * nrm)).sum(), (L * np.cos(6 * nrm)).sum()) / 6)
+        out.append({"xy": c.tolist(), "axis_yaw": float(math.atan2(ax[1], ax[0])), "head_yaw": head_yaw, "flat_yaw": flat_yaw,
+                    "length": float(proj.max() - proj.min()),
                     "width": float(perp.max() - perp.min()), "hole": hole, "pixels": int(len(xs)),
                     "uv": [float(xs.mean()), float(ys.mean())]})
     return out
