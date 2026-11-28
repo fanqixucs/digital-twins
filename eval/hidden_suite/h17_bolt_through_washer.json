@@ -1,0 +1,130 @@
+{
+ "task_id": "h17_bolt_through_washer",
+ "kind": "tabletop",
+ "visibility": "hidden",
+ "wire_id": "1",
+ "description": "Washer flat over a bore, then a bolt through it into the bore (bolt goal on the washer). M33 + M30x100 -> bore_m30, M33 + M24x70 -> bore_m24.",
+ "ordered": true,
+ "variants": [
+  {
+   "parts": [
+    {
+     "id": "washer",
+     "part": "washer_m33",
+     "spawn": {
+      "xy": [
+       0.5,
+       -0.2
+      ],
+      "jitter": [
+       0.05,
+       0.04
+      ],
+      "yaw_deg": 0,
+      "yaw_jitter_deg": 180
+     }
+    },
+    {
+     "id": "bolt",
+     "part": "bolt_m30x100",
+     "spawn": {
+      "xy": [
+       0.76,
+       -0.36
+      ],
+      "jitter": [
+       0.04,
+       0.04
+      ],
+      "yaw_deg": 0,
+      "yaw_jitter_deg": 180,
+      "pose": {
+       "lying": 2,
+       "leaning": 1
+      }
+     }
+    }
+   ],
+   "goals": [
+    {
+     "part": "washer",
+     "seat": "bore_m30"
+    },
+    {
+     "part": "bolt",
+     "seat": "bore_m30",
+     "on": "washer"
+    }
+   ],
+   "instructions": [
+    "Put the washer over the M30 hole, then the bolt through the washer into the hole.",
+    "Place the washer on the M30 bore and insert the bolt through the washer.",
+    "Seat the bolt in the M30 hole through the washer."
+   ]
+  },
+  {
+   "parts": [
+    {
+     "id": "washer",
+     "part": "washer_m33",
+     "spawn": {
+      "xy": [
+       0.5,
+       -0.2
+      ],
+      "jitter": [
+       0.05,
+       0.04
+      ],
+      "yaw_deg": 0,
+      "yaw_jitter_deg": 180
+     }
+    },
+    {
+     "id": "bolt",
+     "part": "bolt_m24x70",
+     "spawn": {
+      "xy": [
+       0.76,
+       -0.36
+      ],
+      "jitter": [
+       0.04,
+       0.04
+      ],
+      "yaw_deg": 0,
+      "yaw_jitter_deg": 180,
+      "pose": {
+       "lying": 2,
+       "leaning": 1
+      }
+     }
+    }
+   ],
+   "goals": [
+    {
+     "part": "washer",
+     "seat": "bore_m24"
+    },
+    {
+     "part": "bolt",
+     "seat": "bore_m24",
+     "on": "washer"
+    }
+   ],
+   "instructions": [
+    "Put the washer over the M24 hole, then the bolt through the washer into the hole.",
+    "Place the washer on the M24 bore and insert the bolt through the washer.",
+    "Seat the bolt in the M24 hole through the washer."
+   ]
+  }
+ ],
+ "clutter": [
+  {
+   "part": "nut_m12"
+  },
+  {
+   "part": "nut_m16"
+  }
+ ]
+}

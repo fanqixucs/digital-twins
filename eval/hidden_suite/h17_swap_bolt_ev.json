@@ -1,0 +1,62 @@
+{
+ "task_id": "h17_swap_bolt_ev",
+ "kind": "tabletop",
+ "visibility": "hidden",
+ "wire_id": "1",
+ "description": "Swapped sizes, seat only in the goal picture: the M24 bolt goes into bore_m30; the M30 bolt is a decoy.",
+ "instructions": [
+  "Insert the smaller bolt into the hole.",
+  "Put the shorter bolt in the hole."
+ ],
+ "parts": [
+  {
+   "id": "small_bolt",
+   "part": "bolt_m24x70",
+   "spawn": {
+    "xy": [
+     0.7,
+     -0.17
+    ],
+    "jitter": [
+     0.04,
+     0.02
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180
+   }
+  },
+  {
+   "id": "big_bolt",
+   "part": "bolt_m30x100",
+   "spawn": {
+    "xy": [
+     0.66,
+     -0.37
+    ],
+    "jitter": [
+     0.04,
+     0.02
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180
+   }
+  }
+ ],
+ "goals": [
+  {
+   "part": "small_bolt",
+   "seat": "bore_m30"
+  }
+ ],
+ "decoys": [
+  {
+   "part": "big_bolt",
+   "not_in": [
+    "bore_m16",
+    "bore_m24",
+    "bore_m30"
+   ]
+  }
+ ],
+ "spawn_swap": true
+}

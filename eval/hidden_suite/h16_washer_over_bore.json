@@ -1,0 +1,144 @@
+{
+ "task_id": "h16_washer_over_bore",
+ "kind": "tabletop",
+ "visibility": "hidden",
+ "wire_id": "1",
+ "description": "A flat washer lies over a vertical bore: M33 over bore_m30/m24/m16, M20 over bore_m16 (seed % 4).",
+ "variants": [
+  {
+   "parts": [
+    {
+     "id": "washer",
+     "part": "washer_m33",
+     "spawn": {
+      "xy": [
+       0.55,
+       -0.28
+      ],
+      "jitter": [
+       0.06,
+       0.05
+      ],
+      "yaw_deg": 0,
+      "yaw_jitter_deg": 180
+     }
+    }
+   ],
+   "goals": [
+    {
+     "part": "washer",
+     "seat": "bore_m30"
+    }
+   ],
+   "instructions": [
+    "Place the washer flat over the M30 hole.",
+    "Put the washer over the M30 bore.",
+    "Lay the washer on top of the M30 hole.",
+    "Put the washer over the largest hole."
+   ]
+  },
+  {
+   "parts": [
+    {
+     "id": "washer",
+     "part": "washer_m33",
+     "spawn": {
+      "xy": [
+       0.55,
+       -0.28
+      ],
+      "jitter": [
+       0.06,
+       0.05
+      ],
+      "yaw_deg": 0,
+      "yaw_jitter_deg": 180
+     }
+    }
+   ],
+   "goals": [
+    {
+     "part": "washer",
+     "seat": "bore_m24"
+    }
+   ],
+   "instructions": [
+    "Place the washer flat over the M24 hole.",
+    "Put the washer over the M24 bore.",
+    "Lay the washer on top of the M24 hole."
+   ]
+  },
+  {
+   "parts": [
+    {
+     "id": "washer",
+     "part": "washer_m33",
+     "spawn": {
+      "xy": [
+       0.55,
+       -0.28
+      ],
+      "jitter": [
+       0.06,
+       0.05
+      ],
+      "yaw_deg": 0,
+      "yaw_jitter_deg": 180
+     }
+    }
+   ],
+   "goals": [
+    {
+     "part": "washer",
+     "seat": "bore_m16"
+    }
+   ],
+   "instructions": [
+    "Place the washer flat over the M16 hole.",
+    "Put the washer over the M16 bore.",
+    "Lay the washer on top of the M16 hole.",
+    "Put the washer over the smallest hole."
+   ]
+  },
+  {
+   "parts": [
+    {
+     "id": "washer",
+     "part": "washer_m20",
+     "spawn": {
+      "xy": [
+       0.55,
+       -0.28
+      ],
+      "jitter": [
+       0.06,
+       0.05
+      ],
+      "yaw_deg": 0,
+      "yaw_jitter_deg": 180
+     }
+    }
+   ],
+   "goals": [
+    {
+     "part": "washer",
+     "seat": "bore_m16"
+    }
+   ],
+   "instructions": [
+    "Place the washer flat over the M16 hole.",
+    "Put the washer over the M16 bore.",
+    "Lay the washer on top of the M16 hole.",
+    "Put the washer over the smallest hole."
+   ]
+  }
+ ],
+ "clutter": [
+  {
+   "part": "nut_m12"
+  },
+  {
+   "part": "nut_m16"
+  }
+ ]
+}

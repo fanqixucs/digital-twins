@@ -385,7 +385,7 @@ class QwenRunner:
         return text, time.time() - t0
 
 
-MODE = os.environ.get("RC_VLM_MODE", "empty")      # see choose(); "empty" measured best (training/vlm/RESULTS.md)
+MODE = os.environ.get("RC_VLM_MODE", "fallback")      # see choose(); "empty" measured best (training/vlm/RESULTS.md)
 _RUNNER: QwenRunner | None = None
 _STATE = {"tried": False, "error": None}
 
