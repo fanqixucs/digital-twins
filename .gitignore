@@ -221,3 +221,11 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Reality Check: weights live on Hugging Face, never in git (20 MB per-file cap, 200 MB repo cap)
+weights/
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+*.bin
