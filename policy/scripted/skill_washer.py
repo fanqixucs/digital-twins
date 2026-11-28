@@ -1,0 +1,470 @@
+"""Washer skills (deterministic, camera based), registered through ScriptedTray.SEAT_SKILLS.
+
+Goals (the planner's {part, seat, kind="washer", on=...}):
+- washer flat over a bore: seat bore_m16 / m24 / m30. The engine wants the washer flat on the block top, centred on
+  the bore axis within 5 mm (M33 fits over all three bores, M20 over bore_m16).
+- bolt through a washer into a bore: the washer goal comes first (handled here), the bolt goal {seat: bore, on: washer}
+  is the hole skill's (`register` passes every non-washer goal to the skill it wraps).
+- washer onto a standing bolt: seat None, on = the bolt's survey detection. The bolt stands on its head; the washer
+  goes down over the shank (2-2.5 mm radial clearance) and rests on the head. `restack` turns the planner's
+  "washer + bolt -> tray" reading of such an instruction into this goal.
+
+Steps: [standing bolt: close-up over the tip, fit the bolt's silhouette ->] close-up over the washer, fit its ring ->
+top-down grasp of the washer's rim near the table -> carry -> lower over the bore (or the bolt tip) -> open, retreat.
+"""
+from __future__ import annotations
+
+import math
+import re
+
+import cv2
+import numpy as np
+
+from . import geom, ik, motion
+from .seat_refine import refine_seat
+from .skill_pocket import _queue, _rgb, _to_survey, look_target, part_mask, plan_look, seat_pose, tool_yaw
+
+TABLE_Z = -0.187
+# kit washers: outer diameter, inner diameter, thickness (engine assets/fasteners/manifest.json)
+WASHERS = {33: (0.060, 0.034, 0.005), 20: (0.037, 0.021, 0.003), 16: (0.030, 0.017, 0.003), 12: (0.024, 0.013, 0.0025)}
+# kit bolts: shank length, head height, across flats, shank diameter
+BOLTS = {16: (0.05, 0.010, 0.024, 0.016), 24: (0.07, 0.015, 0.036, 0.024), 30: (0.10, 0.0187, 0.046, 0.030)}
+PAD_DROP = 0.131          # gripperframe -> bottom of the closed pads
+PAD_CLEAR = 0.0008        # pads this far above the table when grasping a washer
+LOOK_Z = 0.15
+CARRY_Z = 0.15
+RELEASE_GAP = 0.003       # washer bottom this far above the block top when we let go
+OVER_TIP = 0.008          # washer bottom this far below a standing bolt's tip when we let go
+BOLT_LOOK_DIST = 0.22     # camera -> bolt tip
+SEAT_LOOK_DIST, SEAT_PIXEL = 0.20, (320, 100)   # bore close-up (seat_refine's intended view)
+MAX_SEAT_FIX = 0.008      # trust a measured bore centre this close to the fixture-fit prior
+HELD = (0.12, 0.92)
+MAX_ATTEMPTS = 3
+MAX_TRIES = 5             # parts looked at close up before giving up on finding the washer
+CLOSE_STEPS, OPEN_STEPS, SETTLE = 16, 10, 6
+ON_BOLT = re.compile(r"\bwashers?\b.*\b(onto|on to|on top of|over|on|down)\s+(?:the\s+|a\s+)?(?:standing\s+|upright\s+)?(bolt|screw)")
+
+
+# ------------------------------------------------------------------ registry / planner glue
+def register(skills: dict) -> dict:
+    """SEAT_SKILLS with washer goals on the bores sent here (others to the skill already registered) and the
+    washer-on-a-standing-bolt goal (seat None)."""
+    out = dict(skills)
+    for seat in ("bore_m16", "bore_m24", "bore_m30"):
+        out[seat] = _wrap(skills.get(seat))
+    out[None] = run
+    return out
+
+
+def _wrap(other):
+    def skill(policy, goal, obs, joints):
+        if goal.get("kind") == "washer":
+            return run(policy, goal, obs, joints)
+        return other(policy, goal, obs, joints) if other is not None else False
+    return skill
+
+
+def _ringness(d: dict) -> float:
+    return d.get("hole", 0.0) - abs(d["length"] - d["width"]) / max(d["length"], 1e-3)
+
+
+def _boltness(d: dict) -> float:
+    return d["length"] / max(d["width"], 1e-3) + 10.0 * d["length"] - 3.0 * d.get("hole", 0.0)
+
+
+def _same(a, b) -> bool:
+    return a is not None and b is not None and math.hypot(a["xy"][0] - b["xy"][0], a["xy"][1] - b["xy"][1]) < 0.02
+
+
+def restack(text: str, goals: list[dict], dets=()) -> list[dict]:
+    """Washer goals carry the other survey detections (`alts`: tried when the close-up shows no washer). "Drop the
+    washer onto the (standing) bolt" - the planner reads washer + bolt -> tray, or misses the washer - becomes the
+    stacked goal {washer, seat None, on: bolt}; never a tray goal for that bolt (moving it fails the task)."""
+    t = (text or "").lower()
+    dets = list(dets or ())
+    if ON_BOLT.search(t) and not re.search(r"\b(tray|hole|bore|pocket|fixture)\b", t):
+        w = next((g["part"] for g in goals if g.get("kind") == "washer"), None)
+        b = next((g["part"] for g in goals if g.get("kind") == "bolt"), None)
+        if b is None:
+            b = max((d for d in dets if not _same(d, w)), key=_boltness, default=None)
+        if b is None:
+            return []
+        rest = [d for d in dets if not _same(d, b) and math.hypot(d["xy"][0] - b["xy"][0], d["xy"][1] - b["xy"][1]) > 0.04]
+        if w is None:
+            w = max(rest, key=_ringness, default=None)
+        if w is None:
+            return []
+        return [{"part": w, "seat": None, "kind": "washer", "size": 33, "on": b,
+                 "alts": sorted((d for d in rest if not _same(d, w)), key=_ringness, reverse=True)}]
+    out = []
+    for g in goals:
+        if g.get("kind") == "washer":
+            taken = [h["part"] for h in goals if h is not g]
+            # parts of the other goals last: the planner may have swapped the washer and the bolt
+            g = {**g, "alts": sorted((d for d in dets if not _same(d, g["part"])),
+                                     key=lambda d: (not any(_same(d, x) for x in taken), _ringness(d)), reverse=True)}
+        out.append(g)
+    return out
+
+
+# ------------------------------------------------------------------ perception
+def _blobs(rgb, joints, uv0, min_area=150, fill=True):
+    from .perception import _robot_mask
+    m = part_mask(rgb, _robot_mask())
+    n, lab, stats, cent = cv2.connectedComponentsWithStats(m, 8)
+    ks = [k for k in range(1, n) if stats[k, cv2.CC_STAT_AREA] >= min_area]
+    if not ks:
+        return None
+    k = min(ks, key=lambda k: float(np.hypot(*(cent[k] - uv0))))
+    blob = (lab == k).astype(np.uint8)
+    cnts, _ = cv2.findContours(blob, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    if fill:
+        cv2.drawContours(blob, cnts, -1, 1, -1)
+    return blob, max(cnts, key=cv2.contourArea)
+
+
+def measure_ring(rgb, joints, xy_guess):
+    """Centre (base xy) and size of a washer lying flat near xy_guess, from a close-up. None if not found."""
+    T, f = geom.wrist_camera(joints), geom.focal("wrist")
+    uv0, _ = geom.project(T, f, np.array([[xy_guess[0], xy_guess[1], TABLE_Z]]))
+    got = _blobs(rgb, joints, uv0[0])
+    if got is None:
+        return None
+    blob, cnt = got
+    raw = (_blobs(rgb, joints, uv0[0], fill=False) or (blob,))[0]
+    hole = 1.0 - float(raw.sum()) / max(float(blob.sum()), 1.0)
+    (_c, (w_, h_), _a) = cv2.minAreaRect(cnt)
+    aspect = max(w_, h_) / max(min(w_, h_), 1.0)
+    ys, xs = np.where(blob)
+    c = geom.to_plane(T, f, np.array([[xs.mean(), ys.mean()]], float), TABLE_Z + 0.002)[0, :2]
+    ring = geom.to_plane(T, f, cnt.reshape(-1, 2).astype(float), TABLE_Z + 0.002)[:, :2]
+    od = 2.0 * math.sqrt(abs(cv2.contourArea(ring.astype(np.float32))) / math.pi)
+    size = min(WASHERS, key=lambda s: abs(WASHERS[s][0] - od))
+    return {"xy": [float(c[0]), float(c[1])], "od": od, "size": size, "hole": hole, "aspect": aspect,
+            "ring": hole > 0.12 and aspect < 1.3 and abs(WASHERS[size][0] - od) < 0.006,
+            "off": float(math.hypot(c[0] - xy_guess[0], c[1] - xy_guess[1]))}
+
+
+def _bolt_mask(T, f, x, y, bolt, shape):
+    L, hh, af, d = bolt
+    a = np.linspace(0, 2 * math.pi, 24, endpoint=False)
+    m = np.zeros(shape, np.uint8)
+    for r, z0, z1 in ((0.5 * d, TABLE_Z + hh, TABLE_Z + hh + L), (0.5 * af * 1.07, TABLE_Z, TABLE_Z + hh)):
+        ring = np.c_[x + r * np.cos(a), y + r * np.sin(a)]
+        pts = np.concatenate([np.c_[ring, np.full(24, z0)], np.c_[ring, np.full(24, z1)]])
+        uv, _ = geom.project(T, f, pts)
+        cv2.fillConvexPoly(m, cv2.convexHull(uv.astype(np.float32)).astype(np.int32), 1)
+    return m.astype(bool)
+
+
+def measure_standing_bolt(rgb, joints, xy_guess, bolt):
+    """Axis xy of a bolt standing on its head: fit its projected silhouette (shank + head) to the close-up."""
+    T, f = geom.wrist_camera(joints), geom.focal("wrist")
+    tip = TABLE_Z + bolt[1] + bolt[0]
+    uv0, _ = geom.project(T, f, np.array([[xy_guess[0], xy_guess[1], 0.5 * (TABLE_Z + tip)]]))
+    got = _blobs(rgb, joints, uv0[0])
+    if got is None:
+        return None
+    obs = got[0].astype(bool)
+
+    def score(x, y):
+        mm = _bolt_mask(T, f, x, y, bolt, obs.shape)
+        return float((mm & obs).sum()) / (float((mm | obs).sum()) or 1.0)
+
+    ys, xs = np.where(obs)
+    c = geom.to_plane(T, f, np.array([[xs.mean(), ys.mean()]], float), 0.5 * (TABLE_Z + tip))[0, :2]
+    cur, cs = (float(c[0]), float(c[1])), score(*c)
+    for span, step in ((0.02, 0.004), (0.004, 0.001), (0.001, 0.0005)):
+        improved = True
+        while improved:
+            improved = False
+            for x in np.arange(cur[0] - span, cur[0] + span + 1e-9, step):
+                for y in np.arange(cur[1] - span, cur[1] + span + 1e-9, step):
+                    s = score(x, y)
+                    if s > cs + 1e-6:
+                        cs, cur, improved = s, (float(x), float(y)), True
+    return {"xy": list(cur), "iou": cs}
+
+
+# ------------------------------------------------------------------ plans: lists of (absolute joint target, gripper)
+def _steps(qs, g):
+    return [(np.asarray(q, float), float(g)) for q in qs]
+
+
+def _hold(steps, n, g=None):
+    q, g0 = steps[-1]
+    return [(q, g0 if g is None else g)] * n
+
+
+def grasp_z(size: int) -> float:
+    """Gripperframe height that holds a flat washer by its rim: pads just above the table."""
+    thick = WASHERS[size][2]
+    return TABLE_Z + PAD_DROP + max(PAD_CLEAR, thick - 0.003)
+
+
+def plan_pick(q0, xy, size: int):
+    yaw = tool_yaw(q0)
+    R = ik.rot_topdown(yaw)
+    z = grasp_z(size)
+    a = motion.move_to(q0, [xy[0], xy[1], LOOK_Z], R)
+    if a is None:
+        return None
+    b = motion.cart_path(a[-1], [xy[0], xy[1], z], R)
+    if b is None:
+        return None
+    out = _steps(a, 1.0) + _steps(b, 1.0)
+    out += _hold(out, SETTLE) + _hold(out, CLOSE_STEPS, 0.0)
+    c = motion.cart_path(out[-1][0], [xy[0], xy[1], z + 0.03], R)
+    if c is None:
+        return None
+    return out + _steps(c, 0.0) + _hold(out + _steps(c, 0.0), 3)
+
+
+def plan_place(q0, xy, bottom_z: float, size: int, slow: float = 0.003):
+    """Carry the held washer over xy, lower it until its bottom is at bottom_z, open, retreat straight up."""
+    ty = tool_yaw(q0)
+    R = ik.rot_topdown(ty)
+    below = grasp_z(size) - TABLE_Z             # gripperframe above the washer bottom while held
+    z_rel = bottom_z + below
+    p = geom.gripperframe(q0)[:3, 3]
+    out = []
+    up = motion.cart_path(np.asarray(q0, float), [p[0], p[1], CARRY_Z], R)
+    if up is None:
+        return None
+    out += _steps(up, 0.0)
+    for target, step in (([xy[0], xy[1], CARRY_Z], None), ([xy[0], xy[1], z_rel + 0.03], None),
+                         ([xy[0], xy[1], z_rel], slow)):
+        seg = (motion.move_to(out[-1][0], target, R) if step is None and target[2] == CARRY_Z and size > 20
+               else motion.cart_path(out[-1][0], target, R, **({"step": step} if step else {})))
+        if seg is None:
+            return None
+        out += _steps(seg, 0.0)
+    out += _hold(out, SETTLE) + _hold(out, OPEN_STEPS, 1.0)
+    r = motion.cart_path(out[-1][0], [xy[0], xy[1], CARRY_Z], R)
+    if r is not None:
+        out += _steps(r, 1.0)
+    return out
+
+
+def plan_bolt_look(q0, xy, bolt):
+    tip = TABLE_Z + bolt[1] + bolt[0]
+    p, R = look_target(xy, tool_yaw(q0), tip, dist=BOLT_LOOK_DIST)
+    a = motion.move_to(q0, p, R)
+    if a is None:
+        return None
+    out = _steps(a, 1.0)
+    return out + _hold(out, 6)
+
+
+# ------------------------------------------------------------------ the skill (policy.phase = "skill")
+class _State:
+    def __init__(self, episode):
+        self.episode, self.attempts = episode, 0
+        self.goal, self.washer, self.bolt, self.bolt_xy, self.look_q, self.size = None, None, None, None, None, 33
+        self.alts, self.tried = [], []
+        self.seat_xy = {}
+
+
+def _state(policy) -> _State:
+    st = getattr(policy, "_washer_state", None)
+    if st is None or st.episode != policy.episode:
+        st = policy._washer_state = _State(policy.episode)
+    return st
+
+
+def _bolt_size(det, text: str = "") -> int:
+    m = re.search(r"\bm(16|24|30)\b", text or "")
+    if m:
+        return int(m.group(1))
+    L = det.get("length", 0.0)
+    return 16 if L < 0.035 else 24 if L < 0.05 else 30
+
+
+def run(policy, goal: dict, obs, joints):
+    """Start the washer skill for goal = {part: washer detection, seat: bore_mXX | None, kind: washer, on: ...}."""
+    st = _state(policy)
+    if st.attempts >= MAX_ATTEMPTS:
+        policy._say("washer: out of attempts"); policy.phase = "done"; return None
+    st.goal, st.washer = goal, dict(goal["part"])
+    st.alts, st.tried = [d for d in goal.get("alts", ()) if not any(_same(d, t) for t in st.tried)], []
+    if goal.get("seat") is None:
+        on = goal.get("on")
+        if not isinstance(on, dict):
+            return False
+        if st.bolt_xy is None or math.hypot(on["xy"][0] - st.bolt["survey"][0], on["xy"][1] - st.bolt["survey"][1]) > 0.05:
+            size = _bolt_size(on, (obs.get("instruction") or "").lower())
+            st.bolt = {"size": size, "survey": list(on["xy"]), "looks": 0}
+            st.bolt_xy = None
+            return _look_bolt(policy, list(on["xy"]))
+    elif goal["seat"] not in st.seat_xy:
+        return _look_seat(policy, goal["seat"])
+    return _look_washer(policy)
+
+
+def _look_seat(policy, seat):
+    st = _state(policy)
+    sx, sy, _yaw, top_z, _floor = seat_pose(policy.fixture, seat)
+    p, R = look_target([sx, sy], tool_yaw(policy._last_q()), top_z, dist=SEAT_LOOK_DIST, pixel=SEAT_PIXEL)
+    a = motion.move_to(policy._last_q(), p, R)
+    if a is None:
+        st.seat_xy[seat] = [sx, sy]
+        return _look_washer(policy)
+    steps = _steps(a, 1.0)
+    steps += _hold(steps, 6)
+    _queue(policy, steps)
+    st.look_q = steps[-1][0]
+    policy.skill, policy.phase = _measure_seat, "skill"
+    return None
+
+
+def _measure_seat(policy, obs, joints):
+    st = _state(policy)
+    st.waits = getattr(st, "waits", 0) + 1
+    if np.abs(np.asarray(joints) - st.look_q).max() > (0.002 if st.waits < 12 else 0.01):   # fully settled view
+        policy._hold(3); return
+    st.waits = 0
+    seat = st.goal["seat"]
+    sx, sy, *_ = seat_pose(policy.fixture, seat)
+    try:
+        m = refine_seat(_rgb(obs), joints, seat, tuple(policy.fixture))
+    except Exception:       # the measurement must never stop the skill
+        m = None
+    ok = m is not None and math.hypot(m[0] - sx, m[1] - sy) < MAX_SEAT_FIX
+    st.seat_xy[seat] = [float(m[0]), float(m[1])] if ok else [sx, sy]
+    policy._say(f"washer: {seat} close-up {None if m is None else [round(float(v), 4) for v in m[:2]]} "
+                f"(fixture fit {[round(sx, 4), round(sy, 4)]}){'' if ok else ' - using the fit'}")
+    if _look_washer(policy) is False:
+        policy.phase = "done"
+
+
+def _look_bolt(policy, xy):
+    st = _state(policy)
+    steps = plan_bolt_look(policy._last_q(), xy, BOLTS[st.bolt["size"]])
+    policy._say(f"washer: standing M{st.bolt['size']} bolt at {[round(v, 3) for v in xy]}; look "
+                f"{None if steps is None else len(steps)} steps")
+    if steps is None:
+        return False
+    _queue(policy, steps)
+    st.look_q, st.bolt["guess"] = steps[-1][0], xy
+    policy.skill, policy.phase = _measure_bolt, "skill"
+    return None
+
+
+def _measure_bolt(policy, obs, joints):
+    st = _state(policy)
+    if np.abs(np.asarray(joints) - st.look_q).max() > 0.01:
+        policy._hold(3); return
+    fits = {s_: measure_standing_bolt(_rgb(obs), joints, st.bolt["guess"], BOLTS[s_]) for s_ in BOLTS}
+    fits = {s_: m_ for s_, m_ in fits.items() if m_ is not None}
+    m = None
+    if fits:
+        st.bolt["size"] = max(fits, key=lambda s_: fits[s_]["iou"])
+        m = fits[st.bolt["size"]]
+    st.bolt["looks"] += 1
+    policy._say(f"washer: bolt close-up {m and {k: (round(v, 4) if isinstance(v, float) else [round(u, 4) for u in v]) for k, v in m.items()}}")
+    if m is None:
+        policy._say("washer: lost the bolt"); policy.phase = "done"; return
+    moved = math.hypot(m["xy"][0] - st.bolt["guess"][0], m["xy"][1] - st.bolt["guess"][1])
+    if moved > 0.01 and st.bolt["looks"] < 3:            # far off the guess: look again from straight above it
+        if _look_bolt(policy, m["xy"]) is False:
+            policy.phase = "done"
+        return
+    st.bolt_xy = m["xy"]
+    if _look_washer(policy) is False:
+        policy.phase = "done"
+
+
+def _fits(st) -> set:
+    """Washer sizes the goal accepts: M33 over every bore, M20 over bore_m16 too; over a bolt, shank clearance."""
+    seat = st.goal.get("seat")
+    if seat is None:
+        return {33} if st.bolt is None or st.bolt["size"] > 16 else {20, 33}
+    return {20, 33} if seat == "bore_m16" else {33}
+
+
+def _look_washer(policy):
+    st = _state(policy)
+    xy = st.washer["xy"]
+    steps = plan_look(policy._last_q(), xy)
+    policy._say(f"washer: at {[round(v, 3) for v in xy]} -> {st.goal.get('seat') or 'standing bolt'}; look "
+                f"{None if steps is None else len(steps)} steps")
+    if steps is None:
+        return False
+    _queue(policy, steps)
+    st.look_q = steps[-1][0]
+    policy.skill, policy.phase = _measure_and_pick, "skill"
+    return None
+
+
+def _seen_here(obs, joints, st) -> list[dict]:
+    """Washer-sized parts in this close-up that the survey missed (near the arm's shadow / the image edge)."""
+    from .perception import detect_parts
+    try:
+        dets = detect_parts(_rgb(obs), joints, local=True)
+    except Exception:
+        return []
+    old = st.tried + st.alts + [st.washer]
+    lo = min(WASHERS[s_][0] for s_ in _fits(st)) - 0.012
+    new = [d for d in dets if d["length"] > lo and d["length"] < 0.075 and not any(_same(d, o) for o in old)]
+    return sorted(new, key=_ringness, reverse=True)
+
+
+def _measure_and_pick(policy, obs, joints):
+    st = _state(policy)
+    if np.abs(np.asarray(joints) - st.look_q).max() > 0.01:
+        policy._hold(3); return
+    m = measure_ring(_rgb(obs), joints, st.washer["xy"])
+    policy._say(f"washer: close-up {m and {k: (round(v, 4) if isinstance(v, float) else v) for k, v in m.items()}}")
+    ok = m is not None and m["off"] < 0.04 and m["ring"] and m["size"] in _fits(st)
+    if not ok and len(st.tried) < MAX_TRIES:
+        st.alts = _seen_here(obs, joints, st) + st.alts
+    if not ok and st.alts and len(st.tried) < MAX_TRIES:
+        st.tried.append(st.washer)
+        st.washer = dict(st.alts.pop(0))
+        policy._say("washer: not the washer close up; trying the next part")
+        if _look_washer(policy) is False:
+            policy.phase = "done"
+        return
+    if not ok:      # never carry a part that isn't the washer (a bolt / wrong-size washer on the seat fails both goals)
+        policy._say("washer: no matching washer close up; holding"); policy.phase = "done"; return
+    if m is not None and m["off"] < 0.04:
+        st.washer["xy"], st.size = m["xy"], m["size"]
+    else:
+        st.size = st.goal.get("size", 33) if st.goal.get("size") in WASHERS else 33
+    steps = plan_pick(policy._last_q(), st.washer["xy"], st.size)
+    if steps is None:
+        policy._say("washer: no pick plan"); policy.phase = "done"; return
+    _queue(policy, steps)
+    st.attempts += 1
+    policy.skill = _check_and_place
+
+
+def _check_and_place(policy, obs, joints):
+    st = _state(policy)
+    grip = float(obs["proprio"]["gripper"])
+    if not HELD[0] < grip < HELD[1]:
+        policy._say(f"washer: grasp missed (gripper {grip:.2f}); attempt {st.attempts}/{MAX_ATTEMPTS}")
+        _to_survey(policy, "survey" if st.attempts < MAX_ATTEMPTS else "done")
+        return
+    seat = st.goal.get("seat")
+    if seat is None:
+        L, hh, _af, _d = BOLTS[st.bolt["size"]]
+        xy, bottom = st.bolt_xy, TABLE_Z + hh + L - OVER_TIP
+    else:
+        sx, sy, _yaw, top_z, _floor = seat_pose(policy.fixture, seat)
+        xy, bottom = st.seat_xy.get(seat, [sx, sy]), top_z + RELEASE_GAP
+    steps = plan_place(policy._last_q(), xy, bottom, st.size)
+    policy._say(f"washer: holding M{st.size} (gripper {grip:.2f}); place at {[round(v, 4) for v in xy]} "
+                f"bottom {bottom:.3f}: {None if steps is None else len(steps)} steps")
+    if steps is None:
+        policy.phase = "done"; return
+    _queue(policy, steps)
+    policy.skill = _finish
+
+
+def _finish(policy, obs, joints):
+    if getattr(policy, "n_goals", None):
+        policy.placed += 1
+        _to_survey(policy)
+    else:
+        policy.phase = "done"
