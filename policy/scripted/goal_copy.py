@@ -62,9 +62,13 @@ def part_size(d: dict, kind: str) -> int:
     return _nearest(WASHER_OD, D)
 
 
-def fit_cost(d: dict, seat: str) -> float:
-    """How well a detection fits a seat as its goal: 0 perfect, >= MAX_COST impossible."""
+def fit_cost(d: dict, seat: str, fill: str | None = None) -> float:
+    """How well a detection fits a seat as its goal: 0 perfect, >= MAX_COST impossible. fill: what the goal view
+    shows in a bore ("bolt": a head standing proud, "washer": flat). d["tall"]: the part stands up off the table now
+    (a leaning / standing bolt, whose top-down footprint looks like a nut)."""
     kind, ks = _kind(d)
+    if d.get("tall"):
+        ks = dict(ks, bolt=max(ks["bolt"], 0.8), washer=0.0, nut=min(ks["nut"], 0.3))
     if seat == "tray":
         return 0.7                                    # anything fits the tray; a specific changed seat is preferred
     if seat in POCKETS:
@@ -76,11 +80,11 @@ def fit_cost(d: dict, seat: str) -> float:
         return (1.0 - ks["nut"]) + 0.12 * abs(s - SEAT_SIZE[seat]) / 6.0
     # bore: a bolt standing in it, or a washer lying over it
     best = 9.0
-    if ks["bolt"] >= 0.3:
-        s = part_size(d, "bolt")
+    if ks["bolt"] >= 0.3 and fill != "washer":
+        s = part_size(d, "bolt") if not d.get("tall") else SEAT_SIZE[seat]   # a tall part's footprint is no size
         if s / 1000 * 1.0 < BORE_D[seat] and BOLT_HEAD_AF[s] > BORE_D[seat] + 0.001:
             best = (1.0 - ks["bolt"]) + 0.12 * abs(s - SEAT_SIZE[seat]) / 6.0
-    if ks["washer"] >= 0.3:
+    if ks["washer"] >= 0.3 and fill != "bolt":
         s = part_size(d, "washer")
         if WASHER_OD[s] > BORE_D[seat] + 0.003:
             # the M33 washer is the bore_m30 one; others are plausible but less likely
@@ -141,6 +145,17 @@ def goal_targets(obs_step0: dict | None, fixture_pose, dets: list[dict] | None =
     seats = [s for s in (*BORES, *POCKETS) if ev.seat_change.get(s, 0.0) > FILLED]
     tray_ch = tray_change(ev, fixture_pose)
     tray = tray_ch > TRAY_FILLED
+    # what fills each bore in the goal view: a bolt head stands 1-3 cm proud of the top face, a washer 5 mm
+    fills = {}
+    for s in seats:
+        if s in BORES:
+            prof = _what_fills(ev, fixture_pose, s)
+            hi = max(v for k, v in prof.items() if k >= 0.02 and v == v) if any(
+                v == v for k, v in prof.items() if k >= 0.02) else float("nan")
+            fills[s] = "bolt" if hi > 0.35 else ("washer" if hi == hi and hi < 0.1 else None)
+    for _, d in moving:   # tall now: changes 6 cm above the table at its spot (a lying part is under 3 cm)
+        t = ev.change_at((d["xy"][0], d["xy"][1], -0.187 + 0.06), 0.008)
+        d["tall"] = bool(t == t and t > 0.4)
     # min-cost assignment of moving parts to filled seats (each seat one part); the rest to the tray if it changes
     best, best_cost = [], None
     parts = [d for _, d in moving]
@@ -157,7 +172,7 @@ def goal_targets(obs_step0: dict | None, fixture_pose, dets: list[dict] | None =
         for s in seats:
             if s in used:
                 continue
-            c = fit_cost(d, s)
+            c = fit_cost(d, s, fills.get(s))
             if c < MAX_COST:
                 acc.append((d, s, c)); used.add(s)
                 search(i + 1, used, acc, cost + c)
@@ -181,7 +196,8 @@ def goal_targets(obs_step0: dict | None, fixture_pose, dets: list[dict] | None =
         if s in POCKETS:
             kind = "nut"
         elif s in BORES:
-            kind = "washer" if fit_cost(dict(d), s) < 9 and ks["washer"] > ks["bolt"] else "bolt"
+            kind = "bolt" if fills.get(s) == "bolt" or d.get("tall") else (
+                "washer" if fills.get(s) == "washer" or ks["washer"] > ks["bolt"] else "bolt")
         x, y, top = planner.seat_world(fixture_pose, s)
         upright = kind == "bolt" and s in BORES
         goal_yaw = fixture_pose[2]
@@ -221,3 +237,50 @@ def as_goals(targets: list[dict], min_conf: float = 0.15) -> list[dict]:
 def describe(targets: list[dict]) -> str:
     return "; ".join(f"{t['kind']} M{t['size']} @({t['part']['xy'][0]:.3f},{t['part']['xy'][1]:.3f}) -> "
                      f"{t['seat_guess']} (conf {t['confidence']:.2f}, cost {t['cost']:.2f})" for t in targets) or "(none)"
+
+
+# ------------------------------------------------------------------ closed loop: delta and match score
+def goal_delta(cur_images: dict, goal_images: dict, joint_pos, fixture_pose, dets: list[dict] | None = None,
+               allow=None) -> list[dict]:
+    """What still differs between the scene now and the goal, as targets (see goal_targets). cur_images must be
+    taken with the arm at HOME (the goal views are), e.g. step 0 or a verify look after placing.
+
+    dets: current part detections (survey pose / wide look); without them the result lists the seats that still
+    differ ({"part": None, "seat_guess": seat, ...}). allow(det) -> bool: only parts it accepts (in a verify look,
+    parts that moved in the step-0 evidence or are tracked goal parts: a knocked decoy also "differs" now)."""
+    ev = planner.GoalEvidence.from_images(cur_images, goal_images, np.asarray(joint_pos, float), fixture_pose)
+    if dets is None:
+        out = [{"part": None, "seat_guess": s, "goal_xy": list(planner.seat_world(fixture_pose, s)[:2]),
+                "confidence": round(min(1.0, ev.seat_change[s] / 0.5), 3)}
+               for s in (*BORES, *POCKETS) if ev.seat_change.get(s, 0.0) > FILLED]
+        if fixture_pose is not None and tray_change(ev, fixture_pose) > TRAY_FILLED:
+            out.append({"part": None, "seat_guess": "tray", "goal_xy": list(planner.seat_world(fixture_pose, "tray")[:2]),
+                        "confidence": 0.5})
+        return out
+    if allow is not None:
+        dets = [d for d in dets if allow(d)]
+    return goal_targets(None, fixture_pose, dets, evidence=ev)
+
+
+def goal_match_score(cur_images: dict, goal_images: dict, joint_pos=None, fixture_pose=None, ref_images=None) -> float:
+    """1 = the scene now looks like the goal picture (arm at home). Changed-pixel count over the cameras, relative
+    to the same count for ref_images (step 0) if given, else to 4000 px. Lighting and cameras match, so a direct
+    diff is meaningful; the arm is at the same pose in both."""
+    import cv2
+
+    def changed(a_imgs):
+        n = 0
+        for name in ("wrist", "left", "right"):
+            if name not in a_imgs or name not in goal_images:
+                continue
+            a = cv2.GaussianBlur(np.asarray(a_imgs[name]).astype(np.int16), (5, 5), 0)
+            b = cv2.GaussianBlur(np.asarray(goal_images[name]).astype(np.int16), (5, 5), 0)
+            m = (np.abs(a - b).max(axis=2) > 28).astype(np.uint8)
+            m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+            if name == "wrist":
+                m[250:] = 0          # the gripper fills the bottom of the home wrist view
+            n += int(m.sum())
+        return n
+    now = changed(cur_images)
+    base = changed(ref_images) if ref_images is not None else 4000
+    return float(max(0.0, 1.0 - now / max(base, 1)))
