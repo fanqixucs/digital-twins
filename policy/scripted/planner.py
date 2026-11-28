@@ -460,12 +460,25 @@ def _kind_of(d: dict) -> str:
 
 
 def _resolve_seat(seat: str, d: dict, kind: str, ev: GoalEvidence | None, taken: set) -> str:
-    if seat == "tray" or not seat.startswith("match"):
-        return seat
+    return _resolve_seat_src(seat, d, kind, ev, taken)[0]
+
+
+def _resolve_seat_src(seat: str, d: dict, kind: str, ev: GoalEvidence | None, taken: set) -> tuple[str, str]:
+    """(seat, where it came from): "text" (the instruction names it), "evidence" (the goal picture shows it
+    filled), "size" (the part's own size; also the tray and washer seats). Skills may put a smaller bolt into a
+    larger bore only for "text" / "evidence" seats."""
+    if seat == "tray":
+        return seat, "size"
+    if not seat.startswith("match"):
+        return seat, "text"
+    return _resolve_seat_inner(seat, d, kind, ev, taken)
+
+
+def _resolve_seat_inner(seat: str, d: dict, kind: str, ev: GoalEvidence | None, taken: set) -> tuple[str, str]:
     if kind == "any":
         kind = _kind_of(d)
     if kind == "washer":
-        return WASHER_SEAT
+        return WASHER_SEAT, "size"
     want_type = "pocket" if kind == "nut" else "hole"
     if seat.endswith(":pocket") and kind == "bolt":
         want_type = "pocket"
@@ -475,8 +488,8 @@ def _resolve_seat(seat: str, d: dict, kind: str, ev: GoalEvidence | None, taken:
         filled = [s for s in ev.filled(group) if s not in taken]
         if len(filled) == 1 or (filled and own not in filled):
             # the goal picture shows which seat of this type is used; trust it over a size guess from pixels
-            return own if own in filled else max(filled, key=lambda s: ev.seat_change[s])
-    return own
+            return (own if own in filled else max(filled, key=lambda s: ev.seat_change[s])), "evidence"
+    return own, "size"
 
 
 def plan_goals(instruction: str, dets: list[dict], fixture_pose=None, goal_images=None, cams=None,
@@ -614,13 +627,13 @@ def _plan_want(w: Want, dets, fixture_pose, ev, used: set, taken: set, fallback:
         # several of the same kind: bigger first is not better in general; keep nearest-to-robot first (shorter moves)
         for d in sorted(chosen, key=lambda d: math.dist(d["xy"], (0.0, 0.0))) if len(chosen) > 1 else chosen:
             kind = w.kind if w.kind != "any" else _kind_of(d)
-            seat = _resolve_seat(w.seat, d, kind, ev, taken)
+            seat, seat_from = _resolve_seat_src(w.seat, d, kind, ev, taken)
             if seat != "tray" and seat in taken and w.on != "washer":
                 continue          # that seat is already used (placed earlier / planned above): never a second part
             used.add(id(d))
             if seat != "tray" and w.on != "washer":
                 taken.add(seat)
-            goals.append({"part": d, "seat": seat, "kind": kind,
+            goals.append({"part": d, "seat": seat, "kind": kind, "seat_from": seat_from,
                           "size": size_of(d, kind) if kind != "washer" else 33,
                           **({"pose": w.pose} if w.pose else {}),
                           **({"on": "washer"} if w.on == "washer" and kind == "bolt" else {})})
@@ -657,18 +670,20 @@ def _from_evidence(dets: list[dict], ev: GoalEvidence | None, taken0=(), n_done:
     # nut-like parts to the changed pockets first, the rest to the changed holes (by size), else the tray
     for s, d in sorted(moving, key=lambda sd: -kind_scores(sd[1])["nut"]):
         kind = _kind_of(d)
+        seat_from = "evidence"
         if kind == "nut" and [p for p in pockets if p not in taken]:
-            seat = _resolve_seat("match:pocket", d, "nut", ev, taken)
+            seat, seat_from = _resolve_seat_src("match:pocket", d, "nut", ev, taken)
         elif [h for h in holes if h not in taken]:
             kind = kind if kind in ("bolt", "washer") else "bolt"
-            seat = _resolve_seat("match:hole", d, kind, ev, taken)
+            seat, seat_from = _resolve_seat_src("match:hole", d, kind, ev, taken)
         elif tray:
             seat = "tray"
         else:
             continue
         if seat != "tray":
             taken.add(seat)
-        out.append({"part": d, "seat": seat, "kind": kind, "size": size_of(d, kind) if kind != "washer" else 33})
+        out.append({"part": d, "seat": seat, "kind": kind, "seat_from": seat_from,
+                    "size": size_of(d, kind) if kind != "washer" else 33})
     return out
 
 
