@@ -167,13 +167,12 @@ def _engage_goal(p, obs, joints, goal) -> None:
     from .policy import _rgb
     fb, seat, det = p.fb, goal["seat"], goal["part"]
     tries = fb.setdefault("goal_tries", {}).get(seat, 0)
-    if tries:                                 # a missed grasp may have nudged it: re-find it near where it was
-        dets = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints)
-        from .planner import _kind_of
-        same = [d for d in dets if _kind_of(d) == goal["kind"] and not _stays(p, d)]
-        near = min(same, key=lambda d: math.dist(d["xy"], det["xy"]), default=None)
-        if near is not None and math.dist(near["xy"], det["xy"]) < REFIND:
-            det = goal["part"] = near
+    from .planner import _kind_of           # a missed grasp or a skill may have moved it: re-find it near where it was
+    dets = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints)
+    same = [d for d in dets if _kind_of(d) == goal["kind"] and not _stays(p, d)]
+    near = min(same, key=lambda d: math.dist(d["xy"], det["xy"]), default=None)
+    if near is not None and math.dist(near["xy"], det["xy"]) < REFIND:
+        det = goal["part"] = near
     fb["goal"], p.target, fb["seat"] = goal, det, seat
     if p.fixture is not None and tries < MAX_TRIES and math.dist(det["xy"], seat_xy(p.fixture, seat)) >= LEAVE_NEAR \
             and p._plan_pick(joints):
