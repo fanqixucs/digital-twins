@@ -1,4 +1,4 @@
-# Status: where we are (Sat 28 Nov, 13:35)
+# Status: where we are (Sat 28 Nov, 13:50)
 
 Owner of this workstream: **Emilija** (training, eval, submission pipeline). **Devin** is building sim demos (below).
 Updated as things change. Newest at the top of each section.
@@ -9,7 +9,7 @@ We have a working pipeline from the organisers' dataset to a policy running in t
 - the policy loads offline like judging
 - their runner scores it
 
-The first real model (stage 1) is trained and tested: **0 points on all 8 public attempts** (details below); stage 2 is training on top of it.
+Stage 1 scored **0 on all 8 public attempts** (details below). Stage 2 (3,000 more steps on top of it) is trained, and **its sim test is running now**.
 **Nothing submitted yet:** we submit once the sim shows a sensible result. The big expected jump comes from
 **sim-rendered demos** (Devin), because the organisers' data is real-camera footage while judging renders in sim.
 
@@ -18,13 +18,14 @@ The first real model (stage 1) is trained and tested: **0 points on all 8 public
 |---|---|
 | Organisers' sim engine + practice runner | Run locally on macOS and on Modal; drive a policy end to end |
 | Dataset `w3joe/reality-check-dataset@v3.0` | Loads on Modal: 90 episodes, 22,410 frames, 7-d state/action, 3 cameras at 360×640 |
-| Training (`training/modal_train.py`) | Smoke + stage 1 trained and saved; checkpoint labels auto-fixed |
+| Training (`training/modal_train.py`) | Smoke, stage 1 and stage 2 trained and saved; checkpoint labels auto-fixed |
+| Hugging Face upload access | The Modal token can write to the team org `digital-twins-rc` (`check_hf`) |
 | Our policy (`policy/rc_smolvla.py`) in their sim, offline | Loads in 4–6 s; **~170 ms per call** for 10 actions; 200 steps used 3.4 s of the `/act` budget (judging allows 60 s per attempt) |
 
 ## Training runs (SmolVLA, LeRobot 0.7.0)
 | Run | What | Status |
 |---|---|---|
-| `stage2` | +3,000 steps continuing from stage1's last checkpoint, H100 | **Training**, done ~13:45 |
+| `stage2` | +3,000 steps continuing from stage1's last checkpoint, H100, ~20 min | Done 13:44. Checkpoints 1000 / 2000 / 3000. **Sim test running** (results ~13:55) |
 | `stage1` | 1,500 steps from `lerobot/smolvla_base`, H100, ~10 min (0.4 s/step) | Done. Checkpoints 500 / 1000 / 1500. Sim test: **0.00 on 8/8** (below) |
 | `smoke` | 20 steps, A10 | Done; used to test the wiring |
 
@@ -45,8 +46,8 @@ organisers' selftest first and uploads only on ALL PASS.
 
 ## The plan
 1. ~~Stage 1 sim test~~: done, 0 points (above).
-2. **Stage 2** (training) → the same test. **Submit the first time a stage scores points or clearly reaches for the right part**,
-   not before. One submission per hour; failed runs still use the hour.
+2. **Stage 2**: trained; same sim test running now. **Submit the first time a stage scores points or clearly reaches for the right part**,
+   not before. (Open question: one early submission as a pipeline test, since only a real run proves our code loads in their `rc-policy-v13` image.) One submission per hour; failed runs still use the hour.
 3. **Stage 3+**: continue from the best checkpoint on **real data + Devin's sim demos**. Then repeat each hour: train → test → submit if better.
 4. Later, if time allows: π0.5 (bigger, better at generalising; needs a licence check), and goal images as an extra input.
 
@@ -59,7 +60,7 @@ Building a **scripted demo generator inside the organisers' simulator**:
   what the policy would see.
 - It writes a LeRobot dataset in **exactly the same format as the organisers' dataset**, so training mixes them with no changes.
 - Order of work: `bolt_to_tray` first (bolt + washer), then `bolt_and_nut_to_fixture`, then more variety (rooms, seeds, paraphrased instructions).
-- First deliverable: 20+ successful episodes, ideally within ~1.5 h.
+- First deliverable: 20+ successful episodes. **Status 13:50: still working**, nothing uploaded yet.
 - **Where it lands:**
   - the dataset → Hugging Face `digital-twins-rc/rc-sim-demos`
   - the code → private repo `emilija-tashevska/rc-sim-demos` (Devin can't push here; we'll merge it in)
@@ -77,5 +78,5 @@ Team org: **[digital-twins-rc](https://huggingface.co/digital-twins-rc)**. Ask E
   - watching the eval videos and grouping the failures (missed grasp, wrong part, never finishes)
   - a π0.5 licence check (`lerobot/pi05_base`, Gemma terms)
   - a second pair of eyes on `policy/rc_smolvla.py`
-- **Submitting:** this repo must be **public** at submit time (the team is handling that). Ref = branch `emilija/policy-baseline` or `main` after merging PR #1.
+- **Submitting:** this repo is now **public**. Ref = `main`. Model = `digital-twins-rc/smolvla` at the revision `upload` prints.
 - **Don't:** commit weights or tokens; submit without a selftest ALL PASS on the exact Hugging Face revision.
