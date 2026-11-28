@@ -356,6 +356,13 @@ def sanitize(vlm_goals: list[dict] | None, rule_goals: list[dict], text: str = "
     return out
 
 
+def _same_plan(a: list[dict], b: list[dict]) -> bool:
+    return len(a) == len(b) and all(math.dist(x["part"]["xy"], y["part"]["xy"]) < 0.01 and x.get("seat") == y.get("seat")
+                                    and bool(x.get("on")) == bool(y.get("on"))
+                                    for x, y in zip(sorted(a, key=lambda g: g["part"]["xy"]),
+                                                    sorted(b, key=lambda g: g["part"]["xy"])))
+
+
 def choose(rule_goals: list[dict], vlm_goals: list[dict] | None, evidence=None, mode: str = "fallback",
            text: str = "", refine_seats: bool | None = None) -> tuple:
     """(goals, source). Modes: rule | vlm | fallback (VLM when the rule plan is empty or contradicts the goal
@@ -366,6 +373,8 @@ def choose(rule_goals: list[dict], vlm_goals: list[dict] | None, evidence=None, 
     vlm_goals = sanitize(vlm_goals, rule_goals, text)
     if REFINE if refine_seats is None else refine_seats:
         vlm_goals = refine(vlm_goals, evidence)
+    if vlm_goals and _same_plan(vlm_goals, rule_goals):
+        return rule_goals, "rule"      # nothing to gain; keep the rule planner's own re-planning
     if mode == "vlm":
         return (vlm_goals, "vlm") if vlm_goals else (rule_goals, "rule")
     if not rule_goals:
