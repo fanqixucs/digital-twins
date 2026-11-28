@@ -1,4 +1,4 @@
-# Status (Sat 28 Nov, 16:50)
+# Status (Sat 28 Nov, 17:10)
 
 **In short:** the pipeline works end to end:
 1. the organisers' data trains on Modal
@@ -13,6 +13,14 @@ The fix is **sim-generated training data**, which Devin is building now.
 - model load 2.1 s; `/act` p50 118 ms, p95 131 ms; peak memory 8.5 GiB
 
 Next submission possible from ~15:05.
+
+## 🏁 Leaderboard: run #103 scored **6.88** (clean1)
+Submitted 16:49, scored 17:01. Repo `f2ed606`, model `digital-twins-rc/smolvla` @ `d4625af` (clean1).
+- `bolt_to_tray` **55.08**: **2 of 4 successes** (96 and 115 steps, precision 100%, 111.44 and 108.83 pts), 1 miss,
+  1 protective stop at step 72.
+- `bolt_and_nut_to_fixture` 0: 3 of 4 ended in protective stops (the arm grabs at the decoy / presses the fixture).
+- Hidden tasks 0 (all ended normally). `/act` p50 113 ms, peak memory 8.5 GiB.
+- Next: fixture-task sim demos (with the decoy present) and the safe new-engine tray data (`rc-sim-004-tray`+).
 
 ## Latest results: real-only vs real + sim (new engine, protective stops ON; 2 public tasks x 4 seeds)
 | | **clean-real** (base + 82 clean real) | **clean-mix** (base + clean real + 258 sim) | **clean1** (chain + clean real + 258 sim) |
