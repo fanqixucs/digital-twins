@@ -232,6 +232,8 @@ def _review(p, obs, joints) -> None:
         p._hole_tries = None
         st = skill_pocket._state(p); st.attempts = st.knocks = 0
         p.attempts, p.blocked, p.skill, p.measured = 0, False, None, None
+        if not n:                                    # the first plan found nothing: let the re-plan set the goal count
+            p.n_goals = None
         fb.update(abandoned=set(), goal_tries={}, goal=None, tries=0, jobs=parse(obs.get("instruction") or ""))
         p._say(f"retry round {fb['rounds']}: re-survey and re-plan")
         p.phase = "survey"; return
