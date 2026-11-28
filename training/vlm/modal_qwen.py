@@ -22,9 +22,12 @@ import modal
 
 HERE = Path(__file__).resolve()
 REPO = HERE.parents[2] if len(HERE.parents) > 2 else HERE.parent   # in the container: /root
-MODEL = "Qwen/Qwen3-VL-8B-Instruct"
-WEIGHTS = "/weights/qwen3-vl-8b-instruct"     # same layout as the judging image's /weights snapshot
-GPU = "L40S"
+import os
+
+# QWEN_MODEL=Qwen/Qwen3-VL-32B-Instruct QWEN_GPU=A100-80GB uvx modal run ... to evaluate another size
+MODEL = os.environ.get("QWEN_MODEL", "Qwen/Qwen3-VL-8B-Instruct")
+WEIGHTS = "/weights/" + MODEL.split("/")[-1].lower()    # same layout as the judging image's /weights snapshot
+GPU = os.environ.get("QWEN_GPU", "L40S")
 
 vol = modal.Volume.from_name("rc-vlm-weights", create_if_missing=True)
 image = (
@@ -32,13 +35,14 @@ image = (
     .apt_install("libgl1", "libglib2.0-0")
     .pip_install("torch", "torchvision", "transformers>=4.57", "accelerate", "pillow", "numpy",
                  "opencv-python-headless", "huggingface_hub")
+    .env({"QWEN_MODEL": MODEL, "QWEN_GPU": GPU})
 )
 if modal.is_local():
     image = image.add_local_file(str(REPO / "policy" / "scripted" / "vlm_planner.py"), "/root/vlm_planner.py")
 app = modal.App("rc-vlm-planner-eval", image=image)
 
 
-@app.function(volumes={"/weights": vol}, timeout=1800, cpu=4)
+@app.function(volumes={"/weights": vol}, timeout=3600, cpu=8, memory=16384)
 def download() -> str:
     from huggingface_hub import snapshot_download
     if not Path(WEIGHTS, "config.json").exists():
@@ -58,6 +62,7 @@ class Qwen:
         import vlm_planner
         t0 = time.time()
         self.runner = vlm_planner.QwenRunner(WEIGHTS)
+        print(f"loaded {MODEL} from {WEIGHTS} in {time.time() - t0:.0f}s", flush=True)
         self.load_s = time.time() - t0
         self.gpu = torch.cuda.get_device_name(0)
         from PIL import Image
@@ -89,7 +94,7 @@ class Qwen:
         import io
         from PIL import Image
         root = Path("/weights/runs") / run_name
-        out_p = root / "replies.json"
+        out_p = root / ("replies.json" if "8B" in MODEL else f"replies_{MODEL.split('/')[-1]}.json")
         vol.reload()
         replies = json.loads(out_p.read_text()) if out_p.exists() else {}
         todo = sorted(d for d in (root / "requests").iterdir() if d.is_dir() and d.name not in replies)
@@ -114,7 +119,9 @@ class Qwen:
 @app.local_entrypoint()
 def remote(run_name: str):
     """Detached-safe: `modal run --detach training/vlm/modal_qwen.py::remote --run-name v1` after
-    `modal volume put rc-vlm-weights training/vlm/runs/v1/requests runs/v1/requests`."""
+    `modal volume put rc-vlm-weights training/vlm/runs/v1/requests runs/v1/requests`. Downloads the model into the
+    Volume first if needed."""
+    print(download.remote())
     print(Qwen().run_all.remote(run_name))
 
 
