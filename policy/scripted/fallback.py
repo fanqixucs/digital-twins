@@ -23,6 +23,7 @@ RETRY_UNTIL = 850           # last step a full retry may start (successes take 2
 MAX_ROUNDS = 6              # re-survey / re-plan / retry rounds per episode
 SEATED = 0.25               # changed fraction at a seat vs the first survey view: a part arrived there
 SEAT_R = {"tray": 0.06}     # seat check radius (m); holes / pockets 0.018
+SEAT_DET = 0.015            # a hole / pocket counts as filled only with a detected part this close to its centre
 SIZE_TOL = 0.2              # a named size matches a detection within 20 % of the part's footprint
 SEAT_TOL = 0.15             # an unnamed size: the measured footprint is within 15 % of the seat's part
 GAP = 0.15                  # "smaller" / "larger": the winner is at least 15 % apart from the runner-up
@@ -186,15 +187,18 @@ def goal_seats(p) -> list[str]:
     return ev.filled(list(ev.seat_change)) if ev is not None else []
 
 
-def seated(p, obs, joints, seats) -> set[str]:
-    """Seats where something arrived since the first survey view (same wrist pose: an exact pixel comparison)."""
+def seated(p, obs, joints, seats, dets) -> set[str]:
+    """Seats where something arrived since the first survey view (same wrist pose: an exact pixel comparison) and,
+    for a hole / pocket, a part sits on its centre (a bolt dropped beside the bore changes its pixels too)."""
     from .planner import GoalEvidence, seat_world
     from .policy import _rgb
     ev = GoalEvidence.from_images({"wrist": p.fb["ref"]}, {"wrist": _rgb(obs["images"]["wrist"])}, joints)
     out = set()
     for s in seats:
-        ch = ev.change_at(seat_world(p.fixture, s), SEAT_R.get(s, 0.018))
-        if ch > SEATED:                              # nan (no view of it) is not counted
+        x, y, z = seat_world(p.fixture, s)
+        ch = ev.change_at((x, y, z), SEAT_R.get(s, 0.018))
+        on = s == "tray" or any(math.dist(d["xy"], (x, y)) < SEAT_DET for d in dets)
+        if ch > SEATED and on:                       # nan (no view of it) is not counted
             out.add(s)
     return out
 
@@ -210,9 +214,18 @@ def on_done(p, obs, joints) -> None:
 
 def _review(p, obs, joints) -> None:
     fb, step = p.fb, int(obs.get("step") or 0)
+    from .planner import plan_goals, seat_world
+    from .policy import _rgb
+    dets = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints)
     seats = goal_seats(p) if fb.get("ref") is not None and p.fixture is not None else []
-    ok = seated(p, obs, joints, seats) if seats else set()
+    ok = seated(p, obs, joints, seats, dets) if seats else set()
     fb["seated"] = ok
+    if seats:
+        for s in seats:
+            sx, sy, _ = seat_world(p.fixture, s)
+            near = [(round(math.dist(d["xy"], (sx, sy)), 3), round(d["length"], 3), round(d["width"], 3),
+                     round(d.get("hole", 0), 2)) for d in dets if math.dist(d["xy"], (sx, sy)) < 0.08]
+            p._say(f"check {s}: dets near (dist, len, width, hole) {near}")
     n, placed = p.n_goals or 0, p.placed
     if seats:
         missing = [s for s in seats if s not in ok]
@@ -223,7 +236,10 @@ def _review(p, obs, joints) -> None:
     p._say(f"check: goal seats {seats} filled {sorted(ok)}; placed {placed}/{n}; round {fb['rounds']}")
     if complete or fb.get("partial"):
         fb["final"] = True; p.phase = "done"; return
-    if step <= RETRY_UNTIL and fb["rounds"] < MAX_ROUNDS:
+    text = (obs.get("instruction") or "").lower()
+    if n and not plan_goals(text, dets, p.fixture, evidence=p.evidence):
+        p._say("check: the planner sees no part left to place; not retrying")   # never fall to word matching
+    elif step <= RETRY_UNTIL and fb["rounds"] < MAX_ROUNDS:
         from . import skill_pocket
         fb["rounds"] += 1
         p.placed = max(0, min(placed, n - len(missing))) if seats else placed
