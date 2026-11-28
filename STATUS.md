@@ -1,4 +1,4 @@
-# Status (Sat 28 Nov, 19:20)
+# Status (Sat 28 Nov, 18:35)
 
 **In short:** the pipeline works end to end:
 1. the organisers' data trains on Modal
@@ -13,6 +13,13 @@ The fix is **sim-generated training data**, which Devin is building now.
 - model load 2.1 s; `/act` p50 118 ms, p95 131 ms; peak memory 8.5 GiB
 
 Next submission possible from ~15:05.
+
+## 🏁 Run #124 (scripted policy) scored **13.00**, up from 6.88
+- `bolt_to_tray` **101.24: 4 of 4 successes**, all precision 100%, 185-221 steps (~10 s)
+- `bolt_and_nut_to_fixture` 0 (the policy held still on non-tray tasks in this version)
+- hidden tasks: 0, **1.86**, 0, 0. Most hidden tasks are not tray tasks, so holes/pockets are where the points are
+- `/act` p50 4 ms, memory 0.5 GiB
+- Next version (branch `emilija/scripted` 2cfd2f0+): fixture task through Devin's digital twin (partial points locally)
 
 ## 🔁 Main track is now a camera-based scripted policy (branch `emilija/scripted`)
 Like the top teams (DAVE #2 and the organisers both use perception + scripted motion; teams with only a trained VLA score ~0):
