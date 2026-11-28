@@ -246,7 +246,8 @@ class ScriptedTray(Policy):
                 cams, goal, j0 = self.vlm_ctx
                 clean = planner._clean(dets, self.fixture)
                 vg = vlm_planner.plan(obs.get("instruction") or text, clean, self.fixture, cams, goal, j0,
-                                      survey=_rgb(obs["images"]["wrist"]), log=self._say)
+                                      survey=_rgb(obs["images"]["wrist"]), log=self._say,
+                                      evidence=self.evidence)
                 chosen, src = vlm_planner.choose(goals, vg, self.evidence, vlm_planner.MODE)
                 self.vlm_plan = list(chosen) if src == "vlm" else False
                 self._say(f"vlm hook: using the {src} plan: {planner.describe(chosen)}")

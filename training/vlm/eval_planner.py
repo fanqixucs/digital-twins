@@ -35,7 +35,7 @@ GROUPS = {
     "x06": "odd wording",
     "x10": "2 seats", "x11": "2 seats", "x12": "2 seats",
 }
-MODES = ("rule", "vlm", "empty", "fallback", "superset")
+MODES = ("rule", "vlm", "empty", "fallback", "superset", "h-vlm", "h-empty", "h-fallback", "h-superset")
 
 
 def scenes(root: Path, only: str = ""):
@@ -72,12 +72,13 @@ def score(a):
         req = C.request(s, dets, side_views=not a.no_side)
         rep = replies.get(s["name"])
         vlm = V.parse_reply(rep["text"], req) if rep else None
+        hyb = V.refine(vlm, ev)
         row = {"name": s["name"], "task": s["task_id"], "group": GROUPS.get(s["task_id"][:3], "?"),
                "instruction": s["instruction"], "detectable": C.score(s, [])["detectable"],
                "secs": rep["secs"] if rep else None, "reply": rep["text"] if rep else None,
                "truth": C.truth_set(s), "contradicts": V.contradicts(rule, ev), "rule_error": s.get("rule_error")}
         for m in MODES:
-            goals, src = V.choose(rule, vlm, ev, m)
+            goals, src = V.choose(rule, hyb if m.startswith("h-") else vlm, ev, m.removeprefix("h-"))
             sc = C.score(s, goals)
             row[m] = sc["ordered"]
             row[m + "_plan"] = sc["plan"]
@@ -94,8 +95,8 @@ def report(rows, meta=None) -> str:
     by = defaultdict(list)
     for r in rows:
         by[r["group"]].append(r)
-    lines = ["| task type | n | rule | Qwen | Qwen if rule empty | fallback: rule empty/contradicts goal img | "
-             "superset: fallback or Qwen adds goals |", "|---|---|---|---|---|---|---|"]
+    lines = ["| task type | n | rule | Qwen | Qwen if rule empty | fallback | superset | Qwen+seat refine | "
+             "refine, if rule empty | refine, fallback | refine, superset |", "|---|---|---|---|---|---|---|---|---|---|---|"]
     order = sorted(by, key=lambda g: (g in ("washer over bore", "bolt through washer", "washer on standing bolt",
                                             "swapped size", "negation", "odd wording", "2 seats"), g))
     for g in order + ["ALL", "hidden suite (h*)", "extra packs (x*)"]:

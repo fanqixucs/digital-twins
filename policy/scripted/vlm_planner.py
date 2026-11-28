@@ -255,6 +255,45 @@ def parse_reply(text: str, req: Request) -> list[dict] | None:
     return goals
 
 
+def refine(goals: list[dict] | None, evidence) -> list[dict] | None:
+    """Keep Qwen's choice of parts and seat TYPE (tray / hole / pocket / stack) but pick the exact hole or pocket
+    from the goal-image evidence (the seat that fills), else from the part's measured size: Qwen-8B picks the right
+    parts but guesses sizes poorly (it says M24 for most bolts and nuts)."""
+    if not goals:
+        return goals
+    from . import planner
+    out, taken = [], set()
+    filled = {}
+    if evidence is not None and getattr(evidence, "seat_change", None):
+        filled = {grp: [x for x in evidence.filled(grp)] for grp in (planner.BORES, planner.POCKETS)}
+    washer_seat = None
+    for g in goals:
+        g = dict(g)
+        seat = g.get("seat")
+        if seat in planner.BORES or seat in planner.POCKETS:
+            grp = planner.BORES if seat in planner.BORES else planner.POCKETS
+            if g.get("on") == "washer" and washer_seat:
+                g["seat"] = washer_seat
+            else:
+                free = [x for x in filled.get(grp, []) if x not in taken]
+                if seat in free:
+                    pass
+                elif free:
+                    g["seat"] = max(free, key=lambda x: evidence.seat_change[x])
+                elif g["kind"] in ("bolt", "nut"):
+                    own = planner.seat_for(g["kind"], planner.size_of(g["part"], g["kind"]))
+                    if own not in taken:
+                        g["seat"] = own
+                if g["kind"] == "washer":
+                    washer_seat = g["seat"]
+            if g["kind"] in ("bolt", "nut"):
+                g["size"] = planner.size_of(g["part"], g["kind"])
+            if not g.get("on"):
+                taken.add(g["seat"])
+        out.append(g)
+    return out
+
+
 # ------------------------------------------------------------------ arbitration
 def contradicts(rule_goals: list[dict], evidence) -> bool:
     """Rule plan vs the goal picture: a fixture seat the goal fills that no goal plans, or a planned hole / pocket
@@ -344,7 +383,7 @@ class QwenRunner:
         return text, time.time() - t0
 
 
-MODE = os.environ.get("RC_VLM_MODE", "fallback")   # see choose(); set from training/vlm/RESULTS.md
+MODE = os.environ.get("RC_VLM_MODE", "empty")      # see choose(); "empty" measured best (training/vlm/RESULTS.md)
 _RUNNER: QwenRunner | None = None
 _STATE = {"tried": False, "error": None}
 
@@ -389,14 +428,20 @@ def load(log=print) -> bool:
         return False
 
 
-def plan(instruction, dets, fixture_pose, cur, goal, joint_pos0, survey=None, survey_q=None, log=print):
-    """VLM goals (planner format) or None. Never raises."""
+REFINE = os.environ.get("RC_VLM_REFINE", "1") != "0"     # exact hole / pocket from the goal-image evidence
+
+
+def plan(instruction, dets, fixture_pose, cur, goal, joint_pos0, survey=None, survey_q=None, log=print,
+         evidence=None):
+    """VLM goals (planner format) or None; seats refined with `evidence` (refine()). Never raises."""
     if _RUNNER is None:
         return None
     try:
         req = build_request(instruction, dets, fixture_pose, cur, goal, joint_pos0, survey, survey_q)
         text, secs = _RUNNER.generate(req.images, req.prompt)
         goals = parse_reply(text, req)
+        if REFINE:
+            goals = refine(goals, evidence)
         log(f"vlm ({secs:.1f}s): {text.strip()[:300]!r} -> {None if goals is None else len(goals)} goals")
         return goals
     except Exception as exc:
