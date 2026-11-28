@@ -19,14 +19,10 @@ from . import geom, ik, motion, perception
 FIXTURE_RELEASE_Z = 0.085   # gripperframe height over a hole / pocket: the held part's bottom ~1.5 cm over the fixture top
 MIN_STEPS_LEFT = 260        # a pick, carry and release needs ~200 steps; don't start one that can't finish
 MAX_TRIES = 2               # grasp attempts per named part
-RETRY_UNTIL = 850           # last step a full retry may start (successes take 200-450 steps)
-MAX_ROUNDS = 6              # re-survey / re-plan / retry rounds per episode
+RETRY_UNTIL = 950           # last step a retry may start: a 150-250 step skill attempt ends by ~1100
+MAX_ROUNDS = 8              # re-survey / re-plan / retry rounds per episode
 SEATED = 0.25               # changed fraction at a seat vs the first survey view: a part arrived there
 SEAT_R = {"tray": 0.06}     # seat check radius (m); holes / pockets 0.018
-ROUND_TRIES = (3, 2)        # skill / grasp tries in retry round 1 (the skills' own count), then in later rounds
-NUDGE = 0.035               # sideways push of the goal part between retry rounds (m)
-NUDGE_CLEAR = 0.06          # no other detected part this close to the nudge path
-NUDGE_GAP = 0.02            # the pushing fingers stay this far from the fixture (gripper-fixture contact spikes speed)
 SEAT_DET = 0.02             # a hole / pocket counts as filled only with a detected part this close to its centre
 
 
@@ -202,47 +198,6 @@ def _cap_tries(p, n) -> None:
     p.attempts = max(0, MAX_ATTEMPTS - n)
 
 
-def _seg_dist(q, a, b) -> float:
-    q, a, b = (np.asarray(v, float) for v in (q, a, b))
-    t = np.clip((q - a) @ (b - a) / max((b - a) @ (b - a), 1e-9), 0.0, 1.0)
-    return float(np.linalg.norm(q - a - t * (b - a)))
-
-
-def nudge(p, det, dets=()) -> bool:
-    """A different start for the next try: push the goal part ~3.5 cm sideways (across its axis, away from the
-    fixture) with the closed fingers at half its height. Only when the fingers stay clear of the fixture."""
-    from . import skill_hole
-    from .policy import _tool_yaw
-    from .skill_pocket import LOOK_Z, PAD_DROP, TABLE_Z
-    if p.fixture is None:
-        return False
-    x, y = det["xy"]
-    a = det.get("axis_yaw", 0.0) + math.pi / 2
-    d = np.array([math.cos(a), math.sin(a)])
-    if d @ np.array([p.fixture[0] - x, p.fixture[1] - y]) > 0:
-        d, a = -d, a + math.pi
-    half = 0.5 * det.get("width", 0.02) + 0.03
-    start, end = np.array([x, y]) - d * half, np.array([x, y]) + d * (NUDGE - half + 0.03)
-    if min(skill_hole.fixture_gap(p.fixture, start), skill_hole.fixture_gap(p.fixture, end)) < NUDGE_GAP:
-        return False
-    if any(_seg_dist(o["xy"], start, end) < NUDGE_CLEAR for o in dets if math.dist(o["xy"], det["xy"]) > 0.02):
-        p._say("fallback: another part is near the nudge path; not nudging")   # never push a decoy
-        return False
-    yaw = min((a, a + math.pi, a - math.pi), key=lambda v: abs((v - _tool_yaw(p._last_q()) + math.pi) % (2 * math.pi) - math.pi))
-    R = ik.rot_topdown(yaw)
-    z = TABLE_Z + max(0.005, 0.4 * det.get("width", 0.02)) + PAD_DROP
-    path = motion.move_to(p._last_q(), [start[0], start[1], LOOK_Z], R)
-    for target, st in (([start[0], start[1], z], 0.008), ([end[0], end[1], z], 0.004), ([end[0], end[1], LOOK_Z], 0.008)):
-        nxt = path and motion.cart_path(path[-1], target, R, step=st)
-        path = path + nxt[1:] if nxt else None
-    if not path:
-        return False
-    p._say(f"fallback: nudging the goal part at {np.round(det['xy'], 3).tolist()} by {NUDGE:.3f} m")
-    p._push(path, 0.0)
-    p._push(motion.joint_path(p._last_q(), perception.SURVEY_Q), 1.0); p._hold(6, 1.0)
-    return True
-
-
 def goal_seats(p) -> list[str]:
     """Seats that change between the step-0 and the goal images (planner.GoalEvidence)."""
     ev = getattr(p, "evidence", None)
@@ -308,14 +263,12 @@ def _review(p, obs, joints) -> None:
         p.placed = max(0, min(placed, n - len(missing))) if seats else placed
         if n and p.todo is not None:                 # the tray path pops one entry per placement
             p.todo = ["planned"] * max(1, n - p.placed)
-        _cap_tries(p, ROUND_TRIES[fb["rounds"] > 1])
+        _cap_tries(p, 3)
         p.blocked, p.skill, p.measured = False, None, None
         if not n:                                    # the first plan found nothing: let the re-plan set the goal count
             p.n_goals = None
         fb.update(abandoned=set(), goal_tries={}, goal=None, tries=0, jobs=parse(obs.get("instruction") or ""))
         p._say(f"retry round {fb['rounds']}: re-survey and re-plan")
-        if left and fb["rounds"] > 1:                 # round 1 retries as is; later rounds start from a nudged part
-            nudge(p, left[0]["part"], dets)
         p.phase = "survey"; return
     fb["partial"] = True                             # out of time: carry what is left for partial credit
     goal = getattr(p, "fb_goal", None)
@@ -328,6 +281,11 @@ def next_goal(p, goal, goals=()):
     nxt = next((g for g in (goal, *goals) if g["seat"] not in gave_up), None)
     if nxt is None:
         p.phase = "done"
+        return None
+    if p.fb is not None:                         # the skill varies its approach by attempt (0 = its first approach)
+        tries = p.fb.setdefault("attempts", {})
+        nxt["attempt"] = tries.get(nxt["seat"], 0)
+        tries[nxt["seat"]] = nxt["attempt"] + 1
     return nxt
 
 

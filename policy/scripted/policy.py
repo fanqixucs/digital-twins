@@ -29,9 +29,9 @@ except Exception:  # optional twin setup can fail during import
     plan_in_twin, EMPTY_GRIPPER = None, 0.09
 
 try:
-    from ..safety import limit_step
+    from ..safety import inside, limit_step
 except ImportError:  # pragma: no cover
-    from policy.safety import limit_step
+    from policy.safety import inside, limit_step
 
 GRASP_Z = -0.0473      # gripperframe height (base frame) for lying bolts: measured from 258 successful sim demos
 GRASP_Z_WASHER = -0.054  # a 5 mm washer needs the pads lower (engine test: holds from -0.052 down)
@@ -43,6 +43,7 @@ HELD = (0.12, 0.92)    # proprio gripper after closing: ~0.07 = closed on nothin
 SETTLE_STEPS = 6       # let the arm (which lags its command ~1 step) reach the bottom before closing
 MAX_ATTEMPTS = 3
 CHUNK = 16
+MAX_GOALS = 4          # never more placements than this (a task has 1-2; "every washer" a few)
 LOOK_Z = 0.22          # gripperframe height for close-up size checks ("the smaller bolt")
 
 
@@ -172,6 +173,7 @@ class ScriptedTray(Policy):
         self.segments = []
         self.looks = []
         self.look_q = None
+        self.refused = False
         self.cands = []
         self.measured = None
         self.memo = None
@@ -179,8 +181,12 @@ class ScriptedTray(Policy):
         self.fb = self.fb_goal = None  # fallback.py state; the planner goal a skill is working on
         self.log: list[str] = []
         self.evidence = None       # planner.GoalEvidence from the step-0 vs goal images
-        self.n_goals = None        # goals planned at the first survey
-        self.placed = 0
+        self.n_goals = None        # placed + remaining goals at the latest survey
+        self.placed = 0            # bumped by the tray path and by the seat skills
+        self.goal = None           # the goal being worked on
+        self.done_goals: list = [] # {kind, seat} of the placed goals: the planner skips the wants they satisfied
+        self.track: list = []      # xy of parts planned so far (nudged parts keep counting as goal parts)
+        self.missed: list = []     # xy of missed grasps: an unordered multi-part plan tries the other part first
 
     def load(self) -> None:
         geom.G()                       # read geometry.json once
@@ -213,6 +219,7 @@ class ScriptedTray(Policy):
             if not ok:
                 self._say("safety layer refused a step; holding")
                 self.queue.clear()
+                self.refused = True
                 break
             self.cmd = self.cmd + delta
             actions.append({"type": "joint_delta", "values": [float(v) for v in delta], "gripper": float(g)})
@@ -265,12 +272,48 @@ class ScriptedTray(Policy):
         while self.looks:
             d = self.looks[0]
             q = self._look_q(d["xy"], self._last_q())
-            if q is not None:
-                self._push(motion.joint_path(self._last_q(), q), 1.0); self._hold(SETTLE_STEPS, 1.0)
+            path = motion.joint_path(self._last_q(), q) if q is not None else []
+            if q is not None and all(inside(p) for p in path):    # a look the safety layer would refuse: skip it
+                self._push(path, 1.0); self._hold(SETTLE_STEPS, 1.0)
                 self.look_q = q
                 return True
             self.looks.pop(0)
         return False
+
+    def _retreat_path(self):
+        """Back to the survey pose from the commanded pose, staying inside the safety limits (straight up first if
+        the direct joint move would leave them). None if neither does."""
+        q = np.asarray(self.cmd, float)
+        direct = motion.joint_path(q, perception.SURVEY_Q)
+        if all(inside(p) for p in direct):
+            return direct
+        T = geom.gripperframe(q)
+        up = motion.cart_path(q, list(T[:2, 3]) + [max(T[2, 3] + 0.08, 0.15)], T[:3, :3]) or []
+        path = up + motion.joint_path(up[-1] if up else q, perception.SURVEY_Q)
+        return path if all(inside(p) for p in path) else None
+
+    def _recover(self) -> bool:
+        """A step was refused (it would have left the safety limits) in a skill or a close-up look: instead of
+        holding there for the rest of the episode, go back to the survey pose and re-plan. False: not handled."""
+        if self.phase not in ("skill", "measure", "survey"):
+            return False
+        path = self._retreat_path()
+        if path is None:
+            return False
+        self._say("re-planning from the survey pose after the refused step")
+        self._push(path, 1.0); self._hold(6, 1.0)
+        if self.phase == "measure":                 # drop that look, keep the survey's size for it
+            if self.looks:
+                self.looks.pop(0)
+            if self._next_look():
+                return True
+            self.measured = self.cands
+        elif self.phase == "skill" and hasattr(self.skill, "on_refused"):
+            self.skill.on_refused(); return True
+        self.skill = None
+        self.attempts += 1
+        self.phase = "survey" if self.attempts < MAX_ATTEMPTS else "done"
+        return True
 
     def _tray_xy(self):
         if self.fixture is None:
@@ -283,6 +326,9 @@ class ScriptedTray(Policy):
     def _plan_place(self) -> bool:
         fx, fy, fyaw = self.fixture
         tx, ty = self._tray_xy()
+        if (self.n_goals or 1) > 1:             # several parts for the tray: one half each, so they don't stack
+            dy = -0.04 if self.placed % 2 == 0 else 0.04
+            tx, ty = tx - math.sin(fyaw) * dy, ty + math.cos(fyaw) * dy
         yaw = _near(fyaw, _tool_yaw(self._last_q()))       # bolt axis along the tray's long side
         R = ik.rot_topdown(yaw)
         q = self._last_q()
@@ -373,6 +419,10 @@ class ScriptedTray(Policy):
     def _step(self, obs) -> None:
         joints = np.asarray(obs["proprio"]["joint_pos"], float)
         grip = float(obs["proprio"]["gripper"])
+        if self.refused:
+            self.refused = False
+            if self._recover():
+                return
         if self.phase == "done":            # finished or gave up: fallback.py checks the seats and retries
             fallback.on_done(self, obs, joints)
         if self.phase == "start":
@@ -406,15 +456,24 @@ class ScriptedTray(Policy):
                     self._say(f"survey: {len(dets)} parts, {len(bolts)} bolt candidates; measuring close up")
                     if self._next_look():
                         self.phase = "measure"; return
-            goals = planner.plan_goals(text, dets, self.fixture, evidence=self.evidence)
-            if self.n_goals is None:
-                self.n_goals = len(goals)
+            while self.goal is not None and self.placed > len(self.done_goals):   # a skill / the tray path placed it
+                self.done_goals.append({"kind": self.goal["kind"], "seat": self.goal["seat"]})
+            goals = planner.plan_goals(text, dets, self.fixture, evidence=self.evidence, done=self.done_goals,
+                                       track=self.track)
+            if self.placed >= MAX_GOALS:
+                goals = []
+            self.track = [g["part"]["xy"] for g in goals] + self.track[:6]
+            if len(goals) > 1 and self.missed and not planner.is_ordered(text):
+                goals.sort(key=lambda g: any(math.dist(g["part"]["xy"], m) < 0.05 for m in self.missed))
+            # most goals ever planned: a part the re-plan can't find any more still keeps the old fallback path
+            self.n_goals = max(self.n_goals or 0, self.placed + len(goals))
             self._say(f"plan ({self.placed}/{self.n_goals} placed): {planner.describe(goals)}")
-            if goals and self.placed < self.n_goals and goals[0]["seat"] != "tray":
+            if goals:
+                self.goal = goals[0]
+            if goals and goals[0]["seat"] != "tray":
                 self._plan_seat(goals[0], obs, joints, text, goals); return
-            if goals and self.placed < self.n_goals:
-                if self.todo is None:
-                    self.todo = ["planned"] * self.n_goals
+            if goals:
+                self.todo = ["planned"] * len(goals)
                 self.target = goals[0]["part"]
                 self._say(f"survey: {len(dets)} parts; target {self._fmt(self.target)} -> tray")
                 if not self._plan_pick(joints):
@@ -462,10 +521,13 @@ class ScriptedTray(Policy):
                 else:
                     self.phase = "done"
             else:
-                self._say(f"grasp missed (gripper {grip:.2f}); attempt {self.attempts}/{MAX_ATTEMPTS}")
+                left = max(1, (self.n_goals or 1) - self.placed)       # 3 tries per goal still to place
+                self._say(f"grasp missed (gripper {grip:.2f}); attempt {self.attempts}/{MAX_ATTEMPTS * left}")
                 self.blocked = grip >= HELD[1]
+                if self.target is not None:
+                    self.missed.append(list(self.target["xy"]))
                 self._push(motion.joint_path(self._last_q(), perception.SURVEY_Q), 1.0); self._hold(6, 1.0)
-                self.phase = "survey" if self.attempts < MAX_ATTEMPTS else "done"
+                self.phase = "survey" if self.attempts < MAX_ATTEMPTS * left else "done"
         elif self.phase == "skill":
             if hasattr(self.skill, "step"):     # hole skill: an object with step()
                 self.skill.step(obs, joints, grip)
