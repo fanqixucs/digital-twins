@@ -242,3 +242,21 @@ def upload(ckpt_tag: str, repo_id: str, ckpt: str = "last"):
     commit = api.upload_folder(repo_id=repo_id, folder_path=str(stage), repo_type="model",
                                commit_message=f"{ckpt_tag} checkpoint {ckpt}")
     print(f"\nUploaded: https://huggingface.co/{repo_id}\nRevision to submit: {commit.oid}", flush=True)
+
+
+@app.function(secrets=[hf_secret], timeout=5 * 60)
+def check_hf(org: str = "digital-twins-rc"):
+    """Can the token in the Modal 'huggingface' secret upload to `org`? Never prints the token itself."""
+    from huggingface_hub import HfApi
+
+    info = HfApi().whoami()
+    access = (info.get("auth") or {}).get("accessToken") or {}
+    orgs = {o.get("name"): o.get("roleInOrg") for o in info.get("orgs", [])}
+    print(f"user={info.get('name')} token_role={access.get('role')} orgs={orgs}")
+    if access.get("role") == "fineGrained":
+        scoped = [s for s in (access.get("fineGrained") or {}).get("scoped", [])
+                  if (s.get("entity") or {}).get("name") == org]
+        print(f"fine-grained permissions for {org}: {[s.get('permissions') for s in scoped] or 'NONE'}")
+    ok = org in orgs and orgs[org] in ("write", "admin", "contributor") and access.get("role") in ("write", "fineGrained")
+    print("VERDICT:", "can upload to the org (fine-grained: check the list above includes repo.write)" if ok else
+          "CANNOT upload to the org yet: use a Write token (or a fine-grained one with this org's repo write) in the Modal secret")

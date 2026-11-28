@@ -30,7 +30,7 @@ The first real model (stage 1) is trained and tested: **0 points on all 8 public
 
 Checkpoints live on Emilija's Modal volume `reality-check` under `train/<run>/checkpoints/<step>/pretrained_model`.
 They're **not in git**: weights go to Hugging Face, and GitHub caps files at 20 MB. The submittable copy will be uploaded to
-`emilytashevska/digital-twins-smolvla` (public, as the rules require) by `training/modal_eval.py::upload`, which runs the
+`digital-twins-rc/smolvla` (public, as the rules require) by `training/modal_eval.py::upload`, which runs the
 organisers' selftest first and uploads only on ALL PASS.
 
 ## Stage 1 in the sim (both public tasks × seeds 0–3, full 60 s attempts)
@@ -61,9 +61,15 @@ Building a **scripted demo generator inside the organisers' simulator**:
 - Order of work: `bolt_to_tray` first (bolt + washer), then `bolt_and_nut_to_fixture`, then more variety (rooms, seeds, paraphrased instructions).
 - First deliverable: 20+ successful episodes, ideally within ~1.5 h.
 - **Where it lands:**
-  - the dataset → Hugging Face `emilytashevska/rc-sim-demos`
+  - the dataset → Hugging Face `digital-twins-rc/rc-sim-demos`
   - the code → private repo `emilija-tashevska/rc-sim-demos` (Devin can't push here; we'll merge it in)
 - The full brief is in `docs/04-work-packages.md` (packages B and C).
+
+## Hugging Face
+Team org: **[digital-twins-rc](https://huggingface.co/digital-twins-rc)**. Ask Emilija for an invite (write role if you upload).
+- Models we submit: `digital-twins-rc/smolvla` (must be **public** and ungated; keep every submitted revision until results are final).
+- Devin's sim dataset: `digital-twins-rc/rc-sim-demos` (private is fine).
+- Check the Modal token can upload: `modal run training/modal_eval.py::check_hf`
 
 ## How to help / pick up
 - **Teammates' agents:** start with `docs/00-START-HERE.md`. The whole briefing is written for coding agents.
