@@ -22,6 +22,7 @@ from PIL import Image
 from rc_sdk.policy import Policy
 
 from . import geom, ik, motion, perception, planner, skill_hole, skill_pocket
+from . import vlm_planner  # VLM goal planner hook: a no-op without /weights + GPU
 
 try:
     from twin import EMPTY_GRIPPER, plan_in_twin
@@ -186,10 +187,16 @@ class ScriptedTray(Policy):
         self.done_goals: list = [] # {kind, seat} of the placed goals: the planner skips the wants they satisfied
         self.track: list = []      # xy of parts planned so far (nudged parts keep counting as goal parts)
         self.missed: list = []     # xy of missed grasps: an unordered multi-part plan tries the other part first
+        self.vlm_ctx = None        # VLM hook: (step-0 views, goal views, step-0 joints)
+        self.vlm_plan = None       # VLM hook: goals chosen at the first survey (False: the rule plan was kept)
 
     def load(self) -> None:
         geom.G()                       # read geometry.json once
         perception._robot_mask()
+        try:                           # VLM goal planner hook (vlm_planner.py): loads Qwen only if /weights + GPU
+            vlm_planner.load(self._say)
+        except Exception as exc:  # pragma: no cover
+            self._say(f"vlm planner load error: {exc!r}")
 
     # ---------------------------------------------------------------- helpers
     def _say(self, msg: str) -> None:
@@ -227,6 +234,28 @@ class ScriptedTray(Policy):
         return {"type": "action_chunk", "actions": actions}
 
     # ---------------------------------------------------------------- phases
+    # ---------------------------------------------------------------- VLM goal planner hook (vlm_planner.py)
+    def _vlm_goals(self, obs, text, dets, goals):
+        """At the first survey ask Qwen for the plan and keep it if vlm_planner.choose() prefers it (rule plan empty
+        or contradicting the goal picture); later surveys re-attach the remaining VLM goals to fresh detections.
+        Returns the rule goals unchanged when Qwen is not loaded or fails."""
+        if not vlm_planner.ready():
+            return goals
+        try:
+            if self.vlm_plan is None and self.n_goals is None and self.vlm_ctx is not None:
+                cams, goal, j0 = self.vlm_ctx
+                clean = planner._clean(dets, self.fixture)
+                vg = vlm_planner.plan(obs.get("instruction") or text, clean, self.fixture, cams, goal, j0,
+                                      survey=_rgb(obs["images"]["wrist"]), log=self._say)
+                chosen, src = vlm_planner.choose(goals, vg, self.evidence, vlm_planner.MODE)
+                self.vlm_plan = list(chosen) if src == "vlm" else False
+                self._say(f"vlm hook: using the {src} plan: {planner.describe(chosen)}")
+            if self.vlm_plan:
+                return vlm_planner.rematch(self.vlm_plan[self.placed:], planner._clean(dets, self.fixture))
+        except Exception as exc:  # never break the episode
+            self._say(f"vlm hook error: {exc!r}"); self.vlm_plan = False
+        return goals
+
     def _plan_pick(self, joints) -> bool:
         t = self.target
         yaw0 = _tool_yaw(self._last_q())
@@ -428,6 +457,7 @@ class ScriptedTray(Policy):
                 cams = {k: _rgb(v) for k, v in (obs.get("images") or {}).items()}
                 goal = {k: _rgb(v) for k, v in (obs.get("goal") or {}).items()}
                 if goal:
+                    self.vlm_ctx = (cams, goal, joints.copy())      # VLM hook
                     self.evidence = planner.GoalEvidence.from_images(cams, goal, joints, self.fixture)
                     self._say("goal seats changed: " + str({k: round(v, 2) for k, v in self.evidence.seat_change.items() if v > 0.1}))
             except Exception as exc:  # evidence is optional
@@ -453,6 +483,7 @@ class ScriptedTray(Policy):
                 self.done_goals.append({"kind": self.goal["kind"], "seat": self.goal["seat"]})
             goals = planner.plan_goals(text, dets, self.fixture, evidence=self.evidence, done=self.done_goals,
                                        track=self.track)
+            goals = self._vlm_goals(obs, text, dets, goals)            # VLM hook (no-op when Qwen is not loaded)
             if self.placed >= MAX_GOALS:
                 goals = []
             self.track = [g["part"]["xy"] for g in goals] + self.track[:6]

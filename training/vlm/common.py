@@ -1,0 +1,88 @@
+"""Shared helpers for the VLM goal-planner evaluation: load a captured scene, run the rule planner on it, build the
+Qwen request, and score a plan against the true goals."""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+REPO = Path(__file__).resolve().parents[2]
+for p in (str(REPO), str(REPO / "rc_sdk")):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+from policy.scripted import planner, vlm_planner  # noqa: E402
+
+
+def rgb(path: Path) -> np.ndarray:
+    from PIL import Image
+    with Image.open(path) as im:
+        return np.asarray(im.convert("RGB"))
+
+
+def load_scene(d: Path) -> dict:
+    s = json.loads((d / "scene.json").read_text())
+    s["dir"] = d
+    s["cur"] = {c: rgb(d / f"cur_{c}.jpg") for c in ("wrist", "left", "right")}
+    s["goal_img"] = {c: rgb(d / f"goal_{c}.jpg") for c in ("wrist", "left", "right")}
+    s["survey"] = rgb(d / "survey_wrist.jpg")
+    return s
+
+
+def evidence(s: dict):
+    try:
+        return planner.GoalEvidence.from_images(s["cur"], s["goal_img"], np.asarray(s["joint_pos0"]),
+                                                tuple(s["fixture_fit"]))
+    except Exception:
+        return None
+
+
+def clean_dets(s: dict) -> list[dict]:
+    return planner._clean([dict(d) for d in s["survey_dets"]], tuple(s["fixture_fit"]))
+
+
+def rule_plan(s: dict, dets: list[dict], ev) -> list[dict]:
+    return planner.plan_goals(s["instruction"].lower(), dets, tuple(s["fixture_fit"]), evidence=ev)
+
+
+def request(s: dict, dets: list[dict], **kw) -> vlm_planner.Request:
+    return vlm_planner.build_request(s["instruction"], dets, tuple(s["fixture_fit"]), s["cur"], s["goal_img"],
+                                     np.asarray(s["joint_pos0"]), s["survey"], np.asarray(s["survey_joint_pos"]), **kw)
+
+
+def truth_set(s: dict) -> list[tuple]:
+    """[(part, target)] in task order; target = seat, seat+'/through' for a bolt through a washer, 'on:<part>'."""
+    out = []
+    for g in s["goals"]:
+        if g["seat"] and g["on"]:
+            out.append((g["part"], g["seat"] + "/through"))
+        elif g["seat"]:
+            out.append((g["part"], g["seat"]))
+        else:
+            out.append((g["part"], "on:" + g["on"]))
+    return out
+
+
+def plan_set(goals: list[dict]) -> list[tuple]:
+    out = []
+    for g in goals:
+        part = g["part"].get("truth") or "?"
+        if g.get("seat") == "on_bolt":
+            out.append((part, "on:" + (g["base"].get("truth") or "?")))
+        elif g.get("on") == "washer":
+            out.append((part, g["seat"] + "/through"))
+        else:
+            out.append((part, g["seat"]))
+    return out
+
+
+def score(s: dict, goals: list[dict] | None) -> dict:
+    t = truth_set(s)
+    p = plan_set(goals or [])
+    exact = sorted(t) == sorted(p)
+    ordered = exact and (not s.get("ordered") or [x for x in p] == t)
+    parts_ok = sorted(x for x, _ in t) == sorted(x for x, _ in p)
+    return {"exact": exact, "ordered": ordered, "parts_ok": parts_ok, "truth": t, "plan": p,
+            "detectable": all(any(d.get("truth") == part for d in s["survey_dets"]) for part, _ in t)}
