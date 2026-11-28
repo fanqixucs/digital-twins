@@ -328,3 +328,88 @@ def test_fill_never_takes_static_or_negated():
     ev.seat_change = {"hex_m30": 0.9}
     got = planner.plan_goals("Put the bolt in the tray and leave the nuts.", scene("nut30", "bolt24"), FIX, evidence=ev)
     assert [(g["part"]["label"], g["seat"]) for g in got] == [("bolt24", "tray")]
+
+
+# ------------------------------------------------------------------ v3: unusual wording (x01-x12 packs and more)
+SHAPES["washer20"] = (0.036, 0.035, 0.29)
+WORDING = [
+    # sizes in mm / named seats
+    ("Cover the 35 mm hole with the washer.", ("washer33", "nut30"), {("washer33", "bore_m30")}),
+    ("Put the washer on top of the largest hole.", ("washer33", "nut30"), {("washer33", "bore_m30")}),
+    ("Place the M20 washer on the 20 mm hole.", ("washer20", "washer33"), {("washer20", "bore_m16")}),
+    ("Lay the small washer over the smallest hole.", ("washer20", "washer33"), {("washer20", "bore_m16")}),
+    ("Cover the M16 bore with the little washer.", ("washer20", "washer33"), {("washer20", "bore_m16")}),
+    ("Place the smaller nut in the 60 mm pocket.", ("nut24", "nut30"), {("nut24", "hex_m36")}),
+    ("Seat the M24 nut in the M36 pocket.", ("nut24", "nut30"), {("nut24", "hex_m36")}),
+    ("Drop the little nut into the largest hex recess.", ("nut24", "nut30"), {("nut24", "hex_m36")}),
+    ("Insert the M24x70 bolt into the 35 mm hole.", ("bolt24", "bolt16"), {("bolt24", "bore_m30")}),
+    ("Place the larger bolt in the hole for M30 bolts.", ("bolt24", "bolt16"), {("bolt24", "bore_m30")}),
+    ("Put the bolt in the 28 mm hole.", ("bolt24",), {("bolt24", "bore_m24")}),
+    ("Drop the nut into the 51 mm pocket.", ("nut30",), {("nut30", "hex_m30")}),
+    # middle / smallest
+    ("Put the longer bolt in the middle hole and the shorter one in the tray.", ("bolt24", "bolt16"),
+     {("bolt24", "bore_m24"), ("bolt16", "tray")}),
+    ("Put the nut in the middle pocket.", ("nut30",), {("nut30", "hex_m30")}),
+    ("Stand the bolt in the smallest hole.", ("bolt16",), {("bolt16", "bore_m16")}),
+    # its home / where it fits
+    ("Return the nut to its home on the cyan block.", ("nut30", "c_washer16"), {("nut30", "hex_m30")}),
+    ("The nut goes where it fits.", ("nut30", "c_washer16"), {("nut30", "hex_m30")}),
+    ("Put the bolt back where it belongs.", ("bolt24",), {("bolt24", "bore_m24")}),
+    ("Tidy up: the hex nut belongs in its socket on the fixture.", ("nut30",), {("nut30", "hex_m30")}),
+    ("Can you pop that nut into the matching six-sided recess?", ("nut30",), {("nut30", "hex_m30")}),
+    ("Put the bolt in its place on the fixture.", ("bolt16",), {("bolt16", "bore_m16")}),
+    # through / over a washer
+    ("Lay the washer on the 35 mm hole and stand the bolt in the hole through the washer.", ("washer33", "bolt24"),
+     {("washer33", "bore_m30"), ("bolt24", "bore_m30/through")}),
+    ("Place the washer over bore M30 and drop the bolt through it.", ("washer33", "bolt24"),
+     {("washer33", "bore_m30"), ("bolt24", "bore_m30/through")}),
+    ("Insert the bolt into the biggest hole through the washer.", ("washer33", "bolt24"),
+     {("washer33", "bore_m30"), ("bolt24", "bore_m30/through")}),
+    ("Put the washer over the largest hole, then insert the bolt through the washer into that hole.", ("washer33", "bolt24"),
+     {("washer33", "bore_m30"), ("bolt24", "bore_m30/through")}),
+    ("Put the washer over the upright bolt.", ("bolt30", "washer33"), {("washer33", "on:bolt30")}),
+    ("Slide the washer onto the standing bolt.", ("bolt30", "washer33"), {("washer33", "on:bolt30")}),
+    ("Drop the washer on the bolt that stands on the table.", ("bolt30", "washer33"), {("washer33", "on:bolt30")}),
+    # except / everything / only
+    ("Put everything except the bolt in the tray.", ("bolt24", "nut36", "washer33"), {("nut36", "tray"), ("washer33", "tray")}),
+    ("Clear all parts but the bolt into the tray.", ("bolt24", "nut36", "washer33"), {("nut36", "tray"), ("washer33", "tray")}),
+    ("Move the nut and the washer to the tray, not the bolt.", ("bolt24", "nut36", "washer33"), {("nut36", "tray"), ("washer33", "tray")}),
+    ("Everything stays except the bolt, which goes into the tray.", ("bolt16", "nut24", "nut30"), {("bolt16", "tray")}),
+    ("Move only the bolt into the tray; do not touch the nuts.", ("bolt16", "nut24", "nut30"), {("bolt16", "tray")}),
+    ("Tray the bolt. Leave both nuts alone.", ("bolt16", "nut24", "nut30"), {("bolt16", "tray")}),
+    ("Put the bolt in the tray and leave the nuts where they are.", ("bolt16", "nut24", "nut30"), {("bolt16", "tray")}),
+    ("Put all the parts in the tray.", ("bolt16", "washer33"), {("bolt16", "tray"), ("washer33", "tray")}),
+    # each / both / two seats
+    ("Put each nut into the pocket that fits it.", ("nut30", "nut36", "c_washer12"), {("nut30", "hex_m30"), ("nut36", "hex_m36")}),
+    ("Seat both nuts in their matching hex pockets.", ("nut30", "nut36"), {("nut30", "hex_m30"), ("nut36", "hex_m36")}),
+    ("Place the two nuts in their pockets.", ("nut36", "nut30"), {("nut30", "hex_m30"), ("nut36", "hex_m36")}),
+    ("Shorter bolt to the tray, longer bolt into the M24 bore.", ("bolt24", "bolt16"), {("bolt16", "tray"), ("bolt24", "bore_m24")}),
+    ("Put the nut in the tray and the bolt in its matching hole.", ("bolt30", "nut24", "c_washer16"),
+     {("nut24", "tray"), ("bolt30", "bore_m30")}),
+    ("Bolt into the hole it fits; nut into the tray.", ("bolt30", "nut24"), {("nut24", "tray"), ("bolt30", "bore_m30")}),
+]
+
+
+def _targets(goals):
+    out = set()
+    for g in goals:
+        if g.get("seat") is None and isinstance(g.get("on"), dict):
+            out.add((g["part"]["label"], "on:" + g["on"]["label"]))
+        elif g.get("on") == "washer":
+            out.add((g["part"]["label"], g["seat"] + "/through"))
+        else:
+            out.add((g["part"]["label"], g["seat"]))
+    return out
+
+
+@pytest.mark.parametrize("instr,labels,expected", WORDING, ids=[w[0][:48] for w in WORDING])
+def test_wording(instr, labels, expected):
+    assert _targets(planner.plan_goals(instr, scene(*labels), FIX)) == expected
+
+
+def test_wording_order():
+    goals = planner.plan_goals("Put the washer over the largest hole, then insert the bolt through the washer into that hole.",
+                               scene("bolt24", "washer33"), FIX)
+    assert [g["kind"] for g in goals] == ["washer", "bolt"]
+    goals = planner.plan_goals("Put the longer bolt in the middle hole and the shorter one in the tray.", scene("bolt16", "bolt24"), FIX)
+    assert [g["seat"] for g in goals] == ["bore_m24", "tray"]
