@@ -154,7 +154,7 @@ def _robot_mask() -> np.ndarray:
     return _ROBOT
 
 
-def detect_parts(rgb: np.ndarray, joint_pos, fixture_pose=None, plane_dz: float = 0.01):
+def detect_parts(rgb: np.ndarray, joint_pos, fixture_pose=None, plane_dz: float = 0.01, local: bool = False):
     """Grey parts on the table in a top-down wrist image. Returns a list of dicts in base frame:
     xy (centroid), axis_yaw (long axis), length, width, area (m^2), ring (has a hole), pixels."""
     T, f = geom.wrist_camera(joint_pos), geom.focal("wrist")
@@ -163,7 +163,12 @@ def detect_parts(rgb: np.ndarray, joint_pos, fixture_pose=None, plane_dz: float 
     excl = _robot_mask().copy() | cv2.dilate(cyan_mask(rgb), np.ones((9, 9), np.uint8)).astype(bool)
     excl |= ~table_mask(T, f)
     table_v = np.median(v[~excl])
-    cand = ((v > table_v + 45) & (s < 75) & ~excl).astype(np.uint8)
+    if local:   # close-up: brighter than the table around it (the arm's shadow can cover the part)
+        vb = v.astype(np.uint8).copy(); vb[excl] = int(table_v)
+        bg = cv2.medianBlur(vb, 61).astype(int)
+        cand = ((v > bg + 35) & (s < 75) & ~excl).astype(np.uint8)
+    else:
+        cand = ((v > table_v + 45) & (s < 75) & ~excl).astype(np.uint8)
     cand = cv2.morphologyEx(cand, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
     cand = cv2.morphologyEx(cand, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
     n, lab, stats, _ = cv2.connectedComponentsWithStats(cand, 8)

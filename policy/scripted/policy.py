@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import io
 import math
+import os
 import time
 from collections import deque
 from typing import Any
@@ -280,7 +281,7 @@ class ScriptedTray(Policy):
     def _plan_hole(self, obs, joints, text: str) -> bool:
         """Survey, pick the bolt the instruction names, plan the head grasp. False = fall back (twin)."""
         if self.hole is None:
-            self.hole = {"attempts": 0, "flip": False}
+            self.hole = {"attempts": 0, "head_hint": None}
         if self.hole["attempts"] >= MAX_ATTEMPTS:
             self.phase = "done"; return True
         dets = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints)
@@ -302,9 +303,14 @@ class ScriptedTray(Policy):
         if np.abs(joints - self.hole["look_q"]).max() > 0.01:
             self._hold(3); return
         t0 = self.hole["survey_target"]
-        dets = [d for d in perception.detect_parts(_rgb(obs["images"]["wrist"]), joints) if _is_bolt(d)]
+        dets = [d for d in perception.detect_parts(_rgb(obs["images"]["wrist"]), joints, local=True) if _is_bolt(d)]
+        if os.environ.get("RC_HOLE_DUMP"):
+            np.savez(os.path.join(os.environ["RC_HOLE_DUMP"], f"closeup_{self.episode}_{self.hole['attempts']}.npz"),
+                     rgb=_rgb(obs["images"]["wrist"]), joints=joints)
         near = [d for d in dets if math.dist(d["xy"], t0["xy"]) < 0.05]
-        t = max(near, key=lambda d: d["pixels"]) if near else t0
+        t = dict(max(near, key=lambda d: d["pixels"])) if near else t0
+        # shadows and the finger mask only ever cut a footprint short: the longer of the two looks is nearer the truth
+        t["length"] = max(t["length"], t0["length"])
         self._say(f"hole skill: close-up {'found' if near else 'missed'} the bolt: {[round(v, 3) for v in t['xy']]} "
                   f"len {t['length']:.3f} (survey {t0['length']:.3f}), head {math.degrees(t['head_yaw']):.0f} deg "
                   f"(survey {math.degrees(t0['head_yaw']):.0f})")
@@ -312,40 +318,62 @@ class ScriptedTray(Policy):
             self._say("hole skill: no grasp plan"); self.phase = "done"
 
     def _plan_hole_grasp(self, t) -> bool:
+        if self.hole["attempts"] >= MAX_ATTEMPTS + 1:
+            self._say("hole skill: out of attempts"); self.phase = "done"; return True
         bore = skill_hole.bore_for(t)
-        g = skill_hole.plan_grasp(self._last_q(), t, bore, head_flip=self.hole["flip"])
+        hint, flip = self.hole["head_hint"], False
+        if hint is not None:     # a previous grasp found the shank: the head is the end toward the hint
+            flip = abs(_wrap(t["head_yaw"] - hint)) > math.pi / 2
+        g = skill_hole.plan_grasp(self._last_q(), t, bore, head_flip=flip)
         self._say(f"hole skill: bolt at {[round(v, 3) for v in t['xy']]} len {t['length']:.3f} -> {bore}; "
-                  f"head {math.degrees(t['head_yaw']):.0f} deg{' (flipped)' if self.hole['flip'] else ''}; grasp plan {'ok' if g else 'FAILED'}")
+                  f"head {math.degrees(t['head_yaw']):.0f} deg{' (flipped by the last grasp)' if flip else ''}; grasp plan {'ok' if g else 'FAILED'}")
         if g is None:
             return False
         path, info = g
         self.hole.update(info=info, target=t)
         self.hole["attempts"] += 1
-        for q, gr in path:
-            self.queue.append((q, gr))
-        self.gripper = path[-1][1]
+        self._push_path(path)
         self.phase = "hole_check"
         return True
 
     def _hole_check(self, grip: float) -> None:
+        """Gripper closed at the bolt (not lifted yet): head -> carry and insert; shank -> probe toward the head;
+        nothing after a probe -> the head is at the other end; nothing at first -> look again."""
         info = self.hole["info"]
         head = skill_hole.head_in_grip(grip, info["bore"])
-        self._say(f"hole skill: gripper {grip:.3f} after the grasp (head in grip: {head})")
-        if not (HELD[0] < grip < HELD[1]) or head is False:
-            if head is False:                    # closed on the shank: the head is at the other end
-                self.hole["flip"] = not self.hole["flip"]
-            self._hold(OPEN_STEPS, 1.0)
+        self._say(f"hole skill: gripper {grip:.3f} after closing (head in grip: {head}, probes {info['probes']})")
+        if head is False and info["probes"] < 2:
+            probe = skill_hole.plan_probe(self._last_q(), info)
+            if probe is not None:
+                self._say("hole skill: closed on the shank; probing toward the head")
+                self._push_path(probe); return
+        if head is None and info["probes"] > 0:      # moved toward the head and found nothing: it is the other end
+            self.hole["head_hint"] = _wrap(info["head_yaw"] + math.pi)
+            self._push_path(skill_hole.plan_release(self._last_q(), info))
+            self._say("hole skill: nothing there; the head is at the other end, re-grasping")
+            if self._plan_hole_grasp(self.hole["target"]):
+                return
+        if head is not True:
+            self._push_path(skill_hole.plan_release(self._last_q(), info))
             self._push(motion.joint_path(self._last_q(), perception.SURVEY_Q), 1.0); self._hold(6, 1.0)
             self.phase = "survey"
             return
+        was = info["bore"]
+        skill_hole.size_from_grip(info, grip)
+        if info["bore"] != was:
+            self._say(f"hole skill: the head in the grip is a {info['bore'][-3:]} head, not {was[-3:]}: going to {info['bore']}")
         ins = skill_hole.plan_insert(self._last_q(), info, self.fixture)
         if ins is None:
             self._say("hole skill: insert plan failed"); self.phase = "done"; return
-        for q, gr in ins:
-            self.queue.append((q, gr))
-        self.gripper = ins[-1][1]
+        self._push_path(ins)
         self._push(motion.joint_path(self._last_q(), perception.SURVEY_Q), 1.0)
         self.phase = "hole_insert"
+
+    def _push_path(self, path) -> None:
+        for q, gr in path:
+            self.queue.append((np.asarray(q, float), gr))
+        if path:
+            self.gripper = path[-1][1]
 
     def _next_segment(self) -> None:
         for q, g in self.segments.pop(0):

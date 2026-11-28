@@ -136,15 +136,42 @@ def plan_grasp(q0, det: dict, bore: str | None = None, head_flip: bool = False):
     path = [(q, 1.0) for q in a + down]
     _hold(path, down[-1], SETTLE_STEPS, 1.0)
     _hold(path, down[-1], CLOSE_STEPS, 0.0)
-    up = motion.cart_path(down[-1], [gx, gy, z + 0.05], R)
-    if up is None:
-        return None
-    path += [(q, 0.0) for q in up]
-    _hold(path, up[-1], 3, 0.0)
+    # no lift: the caller reads the gripper here (head / shank / nothing) and may probe along the bolt first
     # d: gripperframe -> bolt axis along the approach; grasp_u: grasp point above the bearing face (under the head)
     info = dict(bore=bore, sigma=sigma, d=float(z - (TABLE_Z + axis_h)), grasp_u=0.5 * b["head"] - GRASP_IN,
-                head_yaw=hd, xy=(float(gx), float(gy)))
+                head_yaw=hd, xy=(float(gx), float(gy)), z=float(z), R=R, probes=0)
     return path, info
+
+
+PROBE_STEP = 0.012         # m toward the head per probe after a grasp that closed on the shank
+
+
+def plan_probe(q0, info: dict, step: float = PROBE_STEP):
+    """Closed on the shank: open, rise a little, move `step` toward the (believed) head end, close again. Closing on
+    nothing then means the head is at the other end; closing on the head means the head end was just mis-measured."""
+    R, z = info["R"], info["z"]
+    h = np.array([math.cos(info["head_yaw"]), math.sin(info["head_yaw"])])
+    gx, gy = np.asarray(info["xy"]) + h * step
+    path = []
+    _hold(path, q0, OPEN_STEPS, 1.0)
+    up = motion.cart_path(q0, list(np.asarray(info["xy"])) + [z + 0.02], R)
+    over = motion.cart_path(up[-1], [gx, gy, z + 0.02], R) if up else None
+    down = motion.cart_path(over[-1], [gx, gy, z], R) if over else None
+    if not down:
+        return None
+    path += [(q, 1.0) for q in up + over + down]
+    _hold(path, down[-1], SETTLE_STEPS, 1.0)
+    _hold(path, down[-1], CLOSE_STEPS, 0.0)
+    info.update(xy=(float(gx), float(gy)), probes=info["probes"] + 1)
+    return path
+
+
+def plan_release(q0, info: dict, rise: float = 0.06):
+    """Open where we are and rise (give up on this grasp)."""
+    path = []
+    _hold(path, q0, OPEN_STEPS, 1.0)
+    up = motion.cart_path(q0, list(np.asarray(info["xy"])) + [info["z"] + rise], info["R"]) or []
+    return path + [(q, 1.0) for q in up]
 
 
 INSPECT_Z = 0.10           # gripperframe height for the close-up look at the bolt (survey is at 0.40)
@@ -175,19 +202,17 @@ def head_in_grip(grip: float, bore: str) -> bool | None:
     """From the closed gripper reading: did the pads close on the head (True) or the shank (False)? None = unsure."""
     b = BOLTS[bore]
     w = grip_width(grip)
-    if w is None:
+    if w < 0.5 * b["d"]:
         return None
-    mid = 0.5 * (b["af"] + b["d"])
-    return w > mid
+    return w > 0.5 * (b["af"] + b["d"])
 
 
-# gripper reading -> pad gap (m); filled from engine measurements (see the module test notes)
-_GRIP_TABLE: list[tuple[float, float]] = []
+# closed gripper reading -> width held (m), measured in the engine: nothing 0.073, M16 shank 0.144, M16 head
+# (24 mm across flats) 0.214-0.218, M24 head (36) 0.327, M30 head (46) 0.405
+_GRIP_TABLE = [(0.073, 0.0), (0.144, 0.016), (0.216, 0.024), (0.327, 0.036), (0.405, 0.046)]
 
 
-def grip_width(grip: float):
-    if not _GRIP_TABLE:
-        return None
+def grip_width(grip: float) -> float:
     xs = [g for g, _ in _GRIP_TABLE]; ys = [w for _, w in _GRIP_TABLE]
     return float(np.interp(grip, xs, ys))
 
@@ -218,6 +243,19 @@ def _final_qs(q, P, R, n_max: int = 4):
 def _joint_move_safe(q0, q1):
     path = motion.joint_path(q0, q1)
     return path if all(_safe(p) for p in path) else None
+
+
+def size_from_grip(info: dict, grip: float) -> dict:
+    """The held head's width names the bolt more reliably than the top-view length: re-pick the bore (and the
+    grasp geometry that depends on it) when they disagree. Returns info (updated in place)."""
+    w = grip_width(grip)
+    # never down to M16: a 24 mm grip is an M16 head OR an M24 shank (the length decides); 36 / 46 mm are unique
+    bore = min(("bore_m24", "bore_m30"), key=lambda k: abs(BOLTS[k]["af"] - w))
+    if abs(BOLTS[bore]["af"] - w) < 0.004 and bore != info["bore"]:
+        b = BOLTS[bore]
+        info.update(bore=bore, d=float(info["z"] - (TABLE_Z + 0.5 * b["af"])), grasp_u=0.5 * b["head"] - GRASP_IN,
+                    resized=True)
+    return info
 
 
 def plan_insert(q0, info: dict, fixture):
