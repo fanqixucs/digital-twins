@@ -1,6 +1,6 @@
 # Run #124: fix task coverage before optimizing the tray
 
-[Run #124](https://www.aiengine.exchange/sessions/045d4495-f69a-4c4a-bd6c-91b3394e84c3/policy/124) submitted commit `fec938e` with model `digital-twins-rc/scripted`. The run summary available for this review reports **13.00**, not 0.00 overall. The fixture task and three hidden tasks scored zero. Puppeteer reached the dashboard URL but was redirected to Discord sign-in; the scores and public logs below come from the supplied run summary, not a fresh dashboard export.
+[Run #124](https://www.aiengine.exchange/sessions/045d4495-f69a-4c4a-bd6c-91b3394e84c3/policy/124) submitted commit `fec938e` with model `digital-twins-rc/scripted`. The run page reports **13.00**, not 0.00 overall. The fixture task and three hidden tasks scored zero. Scores and public logs below were read from the run page in a logged-in browser session.
 
 | Task | Mean score | Reported outcome |
 | --- | ---: | --- |
