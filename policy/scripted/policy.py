@@ -21,7 +21,7 @@ from PIL import Image
 
 from rc_sdk.policy import Policy
 
-from . import geom, ik, motion, perception
+from . import geom, ik, motion, perception, skill_pocket
 
 try:
     from twin import EMPTY_GRIPPER, plan_in_twin
@@ -86,6 +86,11 @@ def _is_bolt(d):
     return d["hole"] <= 0.05 and (d["length"] > 0.05 or d["length"] > 1.5 * d["width"])
 
 
+def _pocket_only(text: str) -> bool:
+    """A nut-to-hex-pocket instruction with no bolt / hole / washer goal in it."""
+    return "nut" in text and "pocket" in text and not any(w in text for w in ("bolt", "screw", "hole", "washer", "tray"))
+
+
 def fixture_parts(dets: list[dict]) -> list[dict] | None:
     """Label survey detections for the twin: shorter bolt = M16x50 target, longer = decoy, hex with a hole = M30 nut."""
     bolts = sorted([d for d in dets if _is_bolt(d)], key=lambda d: d["length"])
@@ -145,6 +150,7 @@ class ScriptedTray(Policy):
         self.todo = None
         self.segments = []
         self.memo = None
+        self.look_q = None
         self.log: list[str] = []
 
     def load(self) -> None:
@@ -275,6 +281,49 @@ class ScriptedTray(Policy):
         self._next_segment()
         self.phase = "twin"
 
+    # ---------------------------------------------------------------- nut -> hex pocket (skill_pocket)
+    def _push_steps(self, steps) -> None:
+        for q, g in steps:
+            self.queue.append((np.asarray(q, float), float(g)))
+        if steps:
+            self.gripper = float(steps[-1][1])
+
+    def _pocket_look(self, obs, joints, text) -> None:
+        dets = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints)
+        # nuts M24..M36 measure 42-64 mm corner to corner; the M36's bore is a big share of it (hole up to ~0.3)
+        nuts = [d for d in dets if 0.035 < d["length"] < 0.075 and 0.03 < d["hole"] <= 0.35] \
+            or [d for d in dets if 0.035 < d["length"] < 0.075]
+        if not nuts:
+            self._say(f"pocket: no nut among {len(dets)} parts; holding"); self.phase = "done"; return
+        if any(w in text for w in ("smaller", "smallest")):
+            nut = min(nuts, key=lambda d: d["length"])
+        else:
+            nut = max(nuts, key=lambda d: d["length"])
+        self.target = {"xy": nut["xy"], "flat_yaw": nut["flat_yaw"], "survey": nut}
+        steps = skill_pocket.plan_look(self._last_q(), nut["xy"])
+        self._say(f"pocket: nut at {[round(v, 3) for v in nut['xy']]} (len {nut['length']:.3f}, hole {nut['hole']:.2f}); look {None if steps is None else len(steps)} steps")
+        if steps is None:
+            self.phase = "done"; return
+        self._push_steps(steps)
+        self.look_q = steps[-1][0]
+        self.phase = "p_look"
+
+    def _pocket_pick(self, obs, joints) -> None:
+        if np.abs(joints - self.look_q).max() > 0.01:
+            self._hold(3); return
+        m = skill_pocket.measure_nut(_rgb(obs["images"]["wrist"]), joints, self.target["xy"], perception._robot_mask())
+        self._say(f"pocket: close-up {None if m is None else {k: (round(v, 4) if isinstance(v, float) else v) for k, v in m.items()}}")
+        if m is None or m["iou"] < 0.5:     # fall back on the survey estimate (rough yaw, M30)
+            m = {"xy": self.target["xy"], "flat_yaw": self.target["flat_yaw"], "kind": "nut_m30"}
+        self.target.update(m)
+        steps, R = skill_pocket.plan_pick(self._last_q(), self.target)
+        if steps is None:
+            self._say("pocket: no pick plan"); self.phase = "done"; return
+        self._push_steps(steps)
+        self.grasp_R = R
+        self.attempts += 1
+        self.phase = "p_check"
+
     def _next_segment(self) -> None:
         for q, g in self.segments.pop(0):
             self.queue.append((q, g))
@@ -295,6 +344,8 @@ class ScriptedTray(Policy):
                 self._hold(4); return
             text = (obs.get("instruction") or "").lower()
             if "tray" not in text:
+                if _pocket_only(text):                # a nut to its hex pocket: our own skill (the twin stays the fallback)
+                    self._pocket_look(obs, joints, text); return
                 if plan_in_twin is not None and ("hole" in text or "pocket" in text):
                     self._plan_fixture(obs, joints); return
                 self._say(f"not a tray task ({text[:60]!r}); holding still"); self.phase = "done"; return
@@ -323,6 +374,20 @@ class ScriptedTray(Policy):
             else:
                 self._say(f"grasp missed (gripper {grip:.2f}); attempt {self.attempts}/{MAX_ATTEMPTS}")
                 self.blocked = grip >= HELD[1]
+                self._push(motion.joint_path(self._last_q(), perception.SURVEY_Q), 1.0); self._hold(6, 1.0)
+                self.phase = "survey" if self.attempts < MAX_ATTEMPTS else "done"
+        elif self.phase == "p_look":
+            self._pocket_pick(obs, joints)
+        elif self.phase == "p_check":
+            if HELD[0] < grip < HELD[1]:
+                steps = skill_pocket.plan_insert(self._last_q(), self.fixture, self.target["kind"])
+                self._say(f"pocket: holding the nut (gripper {grip:.2f}); insert plan {None if steps is None else len(steps)} steps")
+                if steps is None:
+                    self.phase = "done"; return
+                self._push_steps(steps)
+                self.phase = "done"
+            else:
+                self._say(f"pocket: grasp missed (gripper {grip:.2f}); attempt {self.attempts}/{MAX_ATTEMPTS}")
                 self._push(motion.joint_path(self._last_q(), perception.SURVEY_Q), 1.0); self._hold(6, 1.0)
                 self.phase = "survey" if self.attempts < MAX_ATTEMPTS else "done"
         elif self.phase == "twin":

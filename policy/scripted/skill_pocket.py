@@ -1,0 +1,276 @@
+"""Nut -> hex pocket skill (deterministic, camera based).
+
+1. look:    hover the wrist camera straight over the nut (close-up, ~0.2 m) and fit a hex-prism silhouette to it:
+            refined xy, flat yaw (mod 60 deg) and size (across flats -> which pocket).
+2. pick:    top-down, fingers across two flats (parallel jaws square the nut up as they close, so after the grasp the
+            nut's flat normal is the finger axis), grasp the nut's upper part, lift.
+3. insert:  over the pocket, turn the wrist so the finger axis is one of the pocket's flat normals (fixture yaw + 90 deg,
+            mod 60), lower the nut until its bottom is just inside the pocket lead-in, open, retreat.
+
+The engine judges: nut on the pocket floor (height within 2 mm), centre within the radial clearance + 1 mm (3.5 mm for
+all three pockets), flats within hex_fit_yaw + 1 deg (M24 21.5, M30 14.8, M36 11.9 deg), tilt.
+Angles: a nut's "flat yaw" is the heading of one flat's outward normal (= its body x-axis heading), defined mod 60 deg.
+"""
+from __future__ import annotations
+
+import math
+
+import cv2
+import numpy as np
+
+from . import geom, ik, motion
+
+TABLE_Z = -0.187
+# kit nuts: across flats, thickness (ISO 4032, engine manifest); pockets: the matching seat
+NUTS = {
+    "nut_m12": (0.018, 0.0108, None), "nut_m16": (0.024, 0.0148, None), "nut_m20": (0.030, 0.0180, None),
+    "nut_m24": (0.036, 0.0215, "hex_m24"), "nut_m30": (0.046, 0.0256, "hex_m30"), "nut_m36": (0.055, 0.0310, "hex_m36"),
+}
+LOOK_DIST = 0.28          # camera -> nut top
+LOOK_PIXEL = (320, 70)    # where the nut should appear in the wrist image
+LOOK_Z = 0.15             # transfer height for the look / pick approach (gripperframe, base z)
+PAD_DROP = 0.131          # gripperframe -> bottom of the closed pads (lying washer grasp: pads just above the table)
+GRIP_OVERLAP = 0.013      # how much of the nut's height the pads hold (from its top)
+CARRY_Z = 0.15
+INSERT_DEPTH = 0.004      # nut bottom this far below the pocket top when we let go (inside the 4 mm lead-in)
+CLOSE_STEPS, OPEN_STEPS, SETTLE = 16, 10, 6
+SIXTY = math.pi / 3
+RATIO = 1.3               # part pixels: V over the local background median
+
+
+def wrap60(a: float) -> float:
+    """Angle to (-30, 30] deg."""
+    return (a + SIXTY / 2) % SIXTY - SIXTY / 2
+
+
+def _wrap(a: float) -> float:
+    return (a + math.pi) % (2 * math.pi) - math.pi
+
+
+def tool_yaw(q) -> float:
+    R = geom.gripperframe(q)[:3, :3]
+    return math.atan2(R[1, 1], R[0, 1])     # heading of the finger axis (gripperframe y)
+
+
+def nearest_yaw(flat_yaw: float, ref: float) -> float:
+    """Of flat_yaw + k*60 deg (every one is a flat normal; the gripper is symmetric), the one nearest ref."""
+    return ref + wrap60(flat_yaw - ref)
+
+
+def seat_pose(fixture, seat: str):
+    """(x, y, flat normal yaw, top z, floor z) of a hex pocket in base frame."""
+    fx, fy, fyaw = fixture
+    s = geom.G()["seats_in_fixture_frame"][seat]
+    lx, ly = s["local_xy"]
+    c, si = math.cos(fyaw), math.sin(fyaw)
+    return fx + c * lx - si * ly, fy + si * lx + c * ly, fyaw + s["flat_normal_yaw_rel"], s["top_z"], s["floor_z"]
+
+
+# ------------------------------------------------------------------ look
+def _gf_to_cam() -> np.ndarray:
+    G = geom.G()
+    return np.linalg.inv(np.asarray(G["tool0_to_gripperframe"])) @ np.asarray(G["tool0_to_wrist_cam"])
+
+
+def look_target(xy, yaw: float, z_top: float, dist: float = LOOK_DIST, pixel=LOOK_PIXEL):
+    """Gripperframe (pos, R) that puts the nut top centre at `pixel` of the wrist image, `dist` from the camera
+    (off the image centre, so the arm's own shadow - straight under the wrist - does not fall on the nut)."""
+    R = ik.rot_topdown(yaw)
+    C = _gf_to_cam()
+    Rc = R @ C[:3, :3]
+    f = geom.focal("wrist")
+    d = np.array([(pixel[0] - 320) / f, -(pixel[1] - 180) / f, -1.0])
+    d = Rc @ (d / np.linalg.norm(d))
+    p = np.array([xy[0], xy[1], z_top]) - dist * d - R @ C[:3, 3]
+    return p, R
+
+
+def _hex(af: float, yaw: float) -> np.ndarray:
+    r = af / math.sqrt(3.0)
+    ang = yaw + math.pi / 6 + np.arange(6) * SIXTY      # corners sit 30 deg off the flat normals
+    return np.stack([r * np.cos(ang), r * np.sin(ang)], 1)
+
+
+def _prism_mask(T, f, x, y, yaw, af, thick, shape, off):
+    h = _hex(af, yaw) + [x, y]
+    pts = np.concatenate([np.c_[h, np.full(6, TABLE_Z)], np.c_[h, np.full(6, TABLE_Z + thick)]])
+    uv, _ = geom.project(T, f, pts)
+    uv = (uv - off).astype(np.float32)
+    m = np.zeros(shape, np.uint8)
+    cv2.fillConvexPoly(m, cv2.convexHull(uv).astype(np.int32), 1)
+    return m
+
+
+def part_mask(rgb: np.ndarray, robot: np.ndarray | None) -> np.ndarray:
+    """Grey, bright, unsaturated pixels (the printed parts), not the robot or the cyan fixture."""
+    from .perception import cyan_mask
+    hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
+    s, v = hsv[..., 1].astype(int), hsv[..., 2].astype(int)
+    excl = cv2.dilate(cyan_mask(rgb), np.ones((9, 9), np.uint8)).astype(bool)
+    if robot is not None:
+        excl |= robot
+    # brighter than the local background (robust to the arm's shadow, which darkens nut and table alike)
+    vf = v.astype(np.uint8).copy()
+    vf[excl] = int(np.median(v[~excl]))
+    bg = cv2.medianBlur(cv2.resize(vf, None, fx=0.25, fy=0.25, interpolation=cv2.INTER_AREA), 31)
+    bg = cv2.resize(bg, (v.shape[1], v.shape[0]), interpolation=cv2.INTER_LINEAR).astype(float)
+    m = (((v > bg * RATIO) & (v > bg + 25)) & (s < 75) & ~excl).astype(np.uint8)
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    return m
+
+
+def measure_nut(rgb: np.ndarray, joints, xy_guess, robot: np.ndarray | None = None, sizes=None):
+    """Fit a lying hex nut (x, y, flat yaw, size) to the close-up wrist image. Returns a dict or None."""
+    T, f = geom.wrist_camera(joints), geom.focal("wrist")
+    m = part_mask(rgb, robot)
+    n, lab, stats, cent = cv2.connectedComponentsWithStats(m, 8)
+    if n <= 1:
+        return None
+    uv0, _ = geom.project(T, f, np.array([[xy_guess[0], xy_guess[1], TABLE_Z + 0.02]]))
+    uv0 = uv0[0]
+    best, bd = None, 1e9
+    for k in range(1, n):
+        if stats[k, cv2.CC_STAT_AREA] < 150:
+            continue
+        d = float(np.hypot(*(cent[k] - uv0)))
+        if d < bd:
+            best, bd = k, d
+    if best is None:
+        return None
+    blob = (lab == best).astype(np.uint8)
+    cnts, _ = cv2.findContours(blob, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    cv2.drawContours(blob, cnts, -1, 1, -1)                     # fill the bore
+    x0, y0, w, h = cv2.boundingRect(blob)
+    pad = 25
+    x0, y0 = max(0, x0 - pad), max(0, y0 - pad)
+    x1, y1 = min(rgb.shape[1], x0 + w + 2 * pad), min(rgb.shape[0], y0 + h + 2 * pad)
+    obs = blob[y0:y1, x0:x1].astype(bool)
+    off = np.array([x0, y0], float)
+    shape = obs.shape
+    # start: centroid of the blob's pixels on the nut's mid plane; size candidates from the kit
+    ys, xs = np.where(blob)
+    sizes = sizes or [k for k, v in NUTS.items() if v[2]]
+
+    def score(x, y, yaw, name):
+        af, th, _ = NUTS[name]
+        mm = _prism_mask(T, f, x, y, yaw, af, th, shape, off).astype(bool)
+        u = float((mm | obs).sum()) or 1.0
+        return float((mm & obs).sum()) / u
+
+    res = []
+    for name in sizes:
+        th = NUTS[name][1]
+        c = geom.to_plane(T, f, np.array([[xs.mean(), ys.mean()]], float), TABLE_Z + 0.5 * th)[0, :2]
+        cur, cs = (float(c[0]), float(c[1]), 0.0), -1.0
+        for yaw in np.radians(np.arange(0, 60, 4)):
+            sc = score(cur[0], cur[1], yaw, name)
+            if sc > cs:
+                cs, best_yaw = sc, yaw
+        cur = (cur[0], cur[1], best_yaw)
+        for span, step, yspan, ystep in ((0.006, 0.002, math.radians(4), math.radians(2)),
+                                         (0.002, 0.001, math.radians(2), math.radians(1)),
+                                         (0.001, 0.0005, math.radians(1), math.radians(0.5))):
+            improved = True
+            while improved:
+                improved = False
+                cx, cy, cyaw = cur
+                for x in np.arange(cx - span, cx + span + 1e-9, step):
+                    for y in np.arange(cy - span, cy + span + 1e-9, step):
+                        for yaw in np.arange(cyaw - yspan, cyaw + yspan + 1e-9, ystep):
+                            sc = score(x, y, yaw, name)
+                            if sc > cs + 1e-6:
+                                cs, cur, improved = sc, (float(x), float(y), float(yaw)), True
+        res.append((cs, name, cur))
+    res.sort(reverse=True)
+    cs, name, (x, y, yaw) = res[0]
+    return {"xy": [x, y], "flat_yaw": wrap60(yaw), "kind": name, "iou": cs,
+            "all": [(round(s, 3), nm) for s, nm, _ in res]}
+
+
+# ------------------------------------------------------------------ plans (lists of (absolute joint target, gripper))
+def _steps(qs, g):
+    return [(np.asarray(q, float), float(g)) for q in qs]
+
+
+def _hold(steps, n, g=None):
+    q, g0 = steps[-1]
+    return [(q, g0 if g is None else g)] * n
+
+
+def plan_look(q0, xy_guess, yaw_pref: float | None = None):
+    """Joint path from q0 to the close-up view of a nut lying near xy_guess (gripper open). None if out of reach."""
+    yaw = tool_yaw(q0) if yaw_pref is None else yaw_pref
+    p, R = look_target(xy_guess, yaw, TABLE_Z + 0.026)
+    a = motion.move_to(q0, p, R)
+    if a is None:
+        return None
+    out = _steps(a, 1.0)
+    return out + _hold(out, 6)
+
+
+def grasp_z(kind: str) -> float:
+    """Gripperframe height for holding the top GRIP_OVERLAP of a lying nut."""
+    thick = NUTS[kind][1]
+    return TABLE_Z + thick - min(GRIP_OVERLAP, thick - 0.002) + PAD_DROP
+
+
+def plan_pick(q0, nut: dict):
+    """Approach above the nut with the fingers across two flats, descend, close, lift a little. Returns (steps, R)."""
+    yaw = nearest_yaw(nut["flat_yaw"], tool_yaw(q0))
+    # the gripper is symmetric about pi: of yaw / yaw + pi take the one nearer the current wrist (less turning)
+    yaw = min((yaw, yaw + math.pi, yaw - math.pi), key=lambda v: abs(_wrap(v - tool_yaw(q0))))
+    R = ik.rot_topdown(yaw)
+    x, y = nut["xy"]
+    z = grasp_z(nut["kind"])
+    a = motion.move_to(q0, [x, y, LOOK_Z], R)
+    if a is None:
+        return None, None
+    b = motion.cart_path(a[-1], [x, y, z], R)
+    if b is None:
+        return None, None
+    out = _steps(a, 1.0) + _steps(b, 1.0)
+    out += _hold(out, SETTLE) + _hold(out, CLOSE_STEPS, 0.0)
+    c = motion.cart_path(out[-1][0], [x, y, z + 0.03], R)
+    if c is None:
+        return None, None
+    out += _steps(c, 0.0)
+    return out + _hold(out, 3), R
+
+
+def plan_insert(q0, fixture, kind: str, seat: str | None = None, slow: float = 0.004):
+    """Carry the held nut over its pocket, square the fingers to a pocket flat normal, lower it into the lead-in,
+    let go, retreat. Returns steps or None."""
+    seat = seat or NUTS[kind][2]
+    sx, sy, flat, top_z, floor_z = seat_pose(fixture, seat)
+    thick = NUTS[kind][1]
+    ty = tool_yaw(q0)
+    yaw = nearest_yaw(flat, ty)
+    R = ik.rot_topdown(yaw)
+    p = geom.gripperframe(q0)[:3, 3]
+    q = np.asarray(q0, float)
+    out = []
+    up = motion.cart_path(q, [p[0], p[1], CARRY_Z], ik.rot_topdown(ty))
+    if up is None:
+        return None
+    out += _steps(up, 0.0)
+    a = motion.move_to(out[-1][0], [sx, sy, CARRY_Z], R)
+    if a is None:
+        return None
+    out += _steps(a, 0.0)
+    # held nut: bottom = gripperframe - PAD_DROP - (thick - overlap); release with its bottom INSERT_DEPTH into the pocket
+    hold_below = PAD_DROP + thick - min(GRIP_OVERLAP, thick - 0.002)
+    z_rel = top_z - INSERT_DEPTH + hold_below
+    z_rel = max(z_rel, top_z + 0.003 + PAD_DROP)          # the pads stay clear of the fixture's top face
+    b = motion.cart_path(out[-1][0], [sx, sy, z_rel + 0.03], R)
+    if b is None:
+        return None
+    out += _steps(b, 0.0)
+    c = motion.cart_path(out[-1][0], [sx, sy, z_rel], R, step=slow)
+    if c is None:
+        return None
+    out += _steps(c, 0.0)
+    out += _hold(out, SETTLE) + _hold(out, OPEN_STEPS, 1.0)
+    r = motion.cart_path(out[-1][0], [sx, sy, CARRY_Z], R)
+    if r is not None:
+        out += _steps(r, 1.0)
+    return out
