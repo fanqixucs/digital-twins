@@ -154,7 +154,7 @@ def merge_data(name: str, sources: str, push: bool = False):
 
 
 @app.function(
-    gpu=GPU, cpu=8.0, memory=32768,
+    gpu=GPU, cpu=float(os.environ.get("RC_CPU", "8")), memory=int(os.environ.get("RC_MEM", "32768")),
     volumes={VOL_PATH: volume}, secrets=[hf_secret], timeout=6 * 60 * 60,
 )
 def train(
@@ -168,6 +168,7 @@ def train(
     init_from: str = "",          # tag of an earlier run: start from its last checkpoint instead of smolvla_base
     mix: str = "",                # name given to merge_data (e.g. rc-mix-v1): train on that merged dataset instead
     exclude: str = "",            # episodes to leave out, 0-based episode_index as on the HF visualizer, e.g. "33,42,66"
+    workers: int = 6,             # video-decoding workers; raise with RC_CPU (e.g. RC_CPU=16 -> --workers 12) when data_s ~ updt_s
 ):
     out_dir = f"{VOL_PATH}/train/{tag}"
     start = "lerobot/smolvla_base"
@@ -194,7 +195,7 @@ def train(
         f"--log_freq={log_freq}",
         f"--policy.scheduler_warmup_steps={warmup_steps}",
         f"--policy.scheduler_decay_steps={steps}",   # the default (30k) never decays on a short run
-        "--num_workers=6",
+        f"--num_workers={workers}",
         "--seed=1000",
         f"--output_dir={out_dir}",
         f"--job_name={tag}",
