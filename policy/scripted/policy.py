@@ -21,7 +21,7 @@ from PIL import Image
 
 from rc_sdk.policy import Policy
 
-from . import geom, ik, motion, perception, planner, skill_pocket
+from . import geom, ik, motion, perception, planner, skill_hole, skill_pocket
 
 try:
     from twin import EMPTY_GRIPPER, plan_in_twin
@@ -307,7 +307,7 @@ class ScriptedTray(Policy):
         return None if t is None else {k: (round(v, 3) if isinstance(v, float) else v) for k, v in t.items() if k in ('xy', 'length', 'width', 'hole')}
 
     # seat name -> skill(policy, goal, obs, joints); teammates register hole / pocket skills here
-    SEAT_SKILLS: dict = {**skill_pocket.SEAT_SKILLS}
+    SEAT_SKILLS: dict = {**skill_pocket.SEAT_SKILLS, **{b: skill_hole.run for b in ("bore_m16", "bore_m24", "bore_m30")}}
 
     TWIN_GOALS = {("bolt", "bore_m16"), ("nut", "hex_m30")}   # what the twin's fixture plan does (public task 2)
 
@@ -316,7 +316,9 @@ class ScriptedTray(Policy):
         the public fixture task's (the twin always inserts the shorter bolt and the M30 nut: elsewhere a decoy)."""
         skill = self.SEAT_SKILLS.get(goal["seat"])
         if skill is not None:
-            skill(self, goal, obs, joints); return
+            if skill(self, goal, obs, joints) is not False:
+                return
+            self._say(f"{goal['seat']} skill declined")
         if plan_in_twin is not None and {(g["kind"], g["seat"]) for g in goals} <= self.TWIN_GOALS:
             self._plan_fixture(obs, joints); return
         self._say(f"no skill for {goal['seat']}; holding still"); self.phase = "done"
@@ -458,7 +460,10 @@ class ScriptedTray(Policy):
                 self._push(motion.joint_path(self._last_q(), perception.SURVEY_Q), 1.0); self._hold(6, 1.0)
                 self.phase = "survey" if self.attempts < MAX_ATTEMPTS else "done"
         elif self.phase == "skill":
-            self.skill(self, obs, joints)
+            if hasattr(self.skill, "step"):     # hole skill: an object with step()
+                self.skill.step(obs, joints, grip)
+            else:                               # pocket skill: a function(policy, obs, joints)
+                self.skill(self, obs, joints)
         elif self.phase == "twin":
             if self.gripper < 0.5 and grip <= EMPTY_GRIPPER:        # closed on nothing: re-perceive and re-plan
                 self._say(f"twin grasp empty (gripper {grip:.2f}); re-planning")

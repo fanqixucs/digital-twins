@@ -154,7 +154,7 @@ def _robot_mask() -> np.ndarray:
     return _ROBOT
 
 
-def detect_parts(rgb: np.ndarray, joint_pos, fixture_pose=None, plane_dz: float = 0.01):
+def detect_parts(rgb: np.ndarray, joint_pos, fixture_pose=None, plane_dz: float = 0.01, local: bool = False):
     """Grey parts on the table in a top-down wrist image. Returns a list of dicts in base frame:
     xy (centroid), axis_yaw (long axis), length, width, area (m^2), ring (has a hole), pixels."""
     T, f = geom.wrist_camera(joint_pos), geom.focal("wrist")
@@ -163,7 +163,12 @@ def detect_parts(rgb: np.ndarray, joint_pos, fixture_pose=None, plane_dz: float 
     excl = _robot_mask().copy() | cv2.dilate(cyan_mask(rgb), np.ones((9, 9), np.uint8)).astype(bool)
     excl |= ~table_mask(T, f)
     table_v = np.median(v[~excl])
-    cand = ((v > table_v + 45) & (s < 75) & ~excl).astype(np.uint8)
+    if local:   # close-up: brighter than the table around it (the arm's shadow can cover the part)
+        vb = v.astype(np.uint8).copy(); vb[excl] = int(table_v)
+        bg = cv2.medianBlur(vb, 61).astype(int)
+        cand = ((v > bg + 35) & (s < 75) & ~excl).astype(np.uint8)
+    else:
+        cand = ((v > table_v + 45) & (s < 75) & ~excl).astype(np.uint8)
     cand = cv2.morphologyEx(cand, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
     cand = cv2.morphologyEx(cand, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
     n, lab, stats, _ = cv2.connectedComponentsWithStats(cand, 8)
@@ -188,6 +193,7 @@ def detect_parts(rgb: np.ndarray, joint_pos, fixture_pose=None, plane_dz: float 
         w_hi = np.ptp(perp[proj > hi - band]) if (proj > hi - band).sum() > 2 else 0.0
         w_lo = np.ptp(perp[proj < lo + band]) if (proj < lo + band).sum() > 2 else 0.0
         head_yaw = float(math.atan2(ax[1], ax[0])) if w_hi >= w_lo else float(math.atan2(-ax[1], -ax[0]))
+        head_end, tail_end = (c + ax * hi, c + ax * lo) if w_hi >= w_lo else (c + ax * lo, c + ax * hi)  # footprint ends
         # hex flats: 6-fold mean direction of the outline's edge normals (in the table plane)
         flat_yaw = 0.0
         if cnts:
@@ -197,7 +203,7 @@ def detect_parts(rgb: np.ndarray, joint_pos, fixture_pose=None, plane_dz: float 
                 e = np.roll(Q, -1, 0) - Q; L = np.linalg.norm(e, axis=1)
                 nrm = np.arctan2(-e[:, 0], e[:, 1])
                 flat_yaw = float(math.atan2((L * np.sin(6 * nrm)).sum(), (L * np.cos(6 * nrm)).sum()) / 6)
-        out.append({"xy": c.tolist(), "axis_yaw": float(math.atan2(ax[1], ax[0])), "head_yaw": head_yaw, "flat_yaw": flat_yaw,
+        out.append({"xy": c.tolist(), "axis_yaw": float(math.atan2(ax[1], ax[0])), "head_yaw": head_yaw, "head_end": head_end.tolist(), "tail_end": tail_end.tolist(), "flat_yaw": flat_yaw,
                     "length": float(proj.max() - proj.min()),
                     "width": float(perp.max() - perp.min()), "hole": hole, "pixels": int(len(xs)),
                     "uv": [float(xs.mean()), float(ys.mean())],
