@@ -14,6 +14,9 @@ Real + sim data (this LeRobot version trains on ONE dataset, so merge first, on 
         --sources "w3joe/reality-check-dataset@v3.0,digital-twins-rc/rc-sim-demos-tray-v2@v3.0"
     modal run --detach modal_train.py::train --tag stage3 --steps 3000 --init-from stage2 --mix rc-mix-v1
 
+Leave out bad episodes (0-based episode_index, as on the HF visualizer; in a merged set the organisers' 90 come first, 0-89):
+    modal run --detach modal_train.py::train --tag clean1 --exclude 33,42,46,48,51,56,66,88
+
 What it trains:
     dataset  w3joe/reality-check-dataset @ v3.0 (90 real UR12e episodes, 20 Hz, cameras left/right/wrist)
     model    lerobot/smolvla_base, with LeRobot 0.7.0 (the same version as the judging image)
@@ -164,6 +167,7 @@ def train(
     augment: bool = True,
     init_from: str = "",          # tag of an earlier run: start from its last checkpoint instead of smolvla_base
     mix: str = "",                # name given to merge_data (e.g. rc-mix-v1): train on that merged dataset instead
+    exclude: str = "",            # episodes to leave out, 0-based episode_index as on the HF visualizer, e.g. "33,42,66"
 ):
     out_dir = f"{VOL_PATH}/train/{tag}"
     start = "lerobot/smolvla_base"
@@ -179,6 +183,7 @@ def train(
         "--policy.device=cuda",
         *_dataset_args(mix),
         "--dataset.video_backend=torchcodec",
+        *([f"--dataset.exclude_episodes=[{','.join(str(int(x)) for x in exclude.split(','))}]"] if exclude else []),
         # Colour/brightness/crop jitter: the data is real camera footage but judging renders in sim,
         # so anything that stops the model memorising exact pixels helps.
         f"--dataset.image_transforms.enable={'true' if augment else 'false'}",
