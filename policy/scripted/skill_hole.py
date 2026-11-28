@@ -216,7 +216,8 @@ def head_in_grip(grip: float, bore: str) -> bool | None:
 
 # closed gripper reading -> width held (m), measured in the engine: nothing 0.073, M16 shank 0.144, M16 head
 # (24 mm across flats) 0.214-0.218, M24 head (36) 0.327, M30 head (46) 0.405
-_GRIP_TABLE = [(0.073, 0.0), (0.144, 0.016), (0.216, 0.024), (0.327, 0.036), (0.405, 0.046)]
+_HEAD_GRIP = {"bore_m16": 0.216, "bore_m24": 0.327, "bore_m30": 0.405}
+_GRIP_TABLE = [(0.073, 0.0), (0.144, 0.016)] + [(grip, BOLTS[bore]["af"]) for bore, grip in _HEAD_GRIP.items()]
 
 
 def grip_width(grip: float) -> float:
@@ -613,6 +614,8 @@ class HoleRun:
         a = int(goal.get("attempt", 0) or 0)
         self.variant = 0 if a <= 0 else (1 if a % 2 == 1 else 2)
         self.flip_once = self.variant == 1
+        self.refine_bore = goal.get("refine_bore", False)
+        self.refined_bore = None
         self.state = "start"
         self.info = None
         self.look_q = None
@@ -644,6 +647,8 @@ class HoleRun:
         """Bolt released over its bore: count it and go back to the survey for the next goal (if the policy plans
         several), else done."""
         if hasattr(self.p, "placed"):
+            if getattr(self.p, "goal", None) is not None:
+                self.p.goal = {**self.p.goal, "seat": self.info.get("seat", self.seat)}
             self.p.placed += 1
         self.p.phase = "survey" if getattr(self.p, "n_goals", None) else "done"
         self.p.skill = None
@@ -735,6 +740,8 @@ class HoleRun:
             t = orient_by(t, self.head_dir)
         self.say(f"laid bolt found close up at {[round(v, 3) for v in t['xy']]} (len {t['length']:.3f}, "
                  f"head {math.degrees(t['head_yaw']):.0f} deg)")
+        if len(near) == 1:
+            self._refine_bore(t)
         self.det = t
         self._grasp(t)
 
@@ -775,8 +782,21 @@ class HoleRun:
             t = orient_by(t, self.head_dir)
         if not self.trust_seat:
             self.bore = self.seat = bore_for(t)
+        elif len(near) == 1 and why == "found":
+            self._refine_bore(near[0])
         self.det = t
         self._grasp(t)
+
+    def _refine_bore(self, det):
+        if not self.refine_bore or det["hole"] >= 0.08 or det["length"] <= 1.5 * det["width"]:
+            return
+        measured = bore_for(det)
+        if BOLTS[measured]["af"] <= BOLTS[self.bore]["af"]:
+            return
+        if any(g["seat"] == measured for g in getattr(self.p, "done_goals", ())):
+            return
+        self.bore = self.refined_bore = measured
+        self.say(f"close-up measured {measured}; waiting for grip confirmation")
 
     def _grasp(self, det, head_flip: bool = False):
         if self.flip_once and getattr(self, "head_dir", None) is None:   # retry 1: the other end is the head
@@ -811,7 +831,10 @@ class HoleRun:
         c = classify_grip(grip, info["bore"])
         self.say(f"gripper {grip:.3f} (~{w * 1000:.0f} mm) after closing: "
                  f"{'nothing' if c is None else ('M' + c[0][-2:] + (' head' if c[1] else ' shank'))}, probes {info['probes']}")
-        widest = BOLTS["bore_m30"]["af"] if (self.swap_ok or not self.trust_seat) else BOLTS[self.seat]["af"]
+        if self.refined_bore and abs(grip - _HEAD_GRIP[self.refined_bore]) > 0.025 and (c is None or c[1]):
+            self._release_and_survey("grip does not confirm the close-up size"); return
+        allowed = "bore_m30" if (self.swap_ok or not self.trust_seat) else (self.refined_bore or self.seat)
+        widest = BOLTS[allowed]["af"]
         if w > widest + WIDE_SLACK and grip <= 0.9:
             self._release_and_survey("closed wider than the head: not across the bolt; looking again"); return
         if c is not None and not c[1]:                      # on a shank: that size; probe toward the head
@@ -839,6 +862,10 @@ class HoleRun:
             self._grasp(self.det); return
         if c is None or not c[1]:
             self._release_and_survey("no head in the grip; looking again"); return
+        if self.refined_bore:
+            if c[0] != self.refined_bore:
+                self._release_and_survey("grip does not confirm the close-up size"); return
+            self.seat = self.refined_bore
         bolt = c[0]
         set_bolt(info, bolt)
         self.bore = bolt

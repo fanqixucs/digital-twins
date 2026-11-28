@@ -293,6 +293,72 @@ def test_run142_replan_after_bolt_never_reuses_seat_or_takes_decoy():
     assert all(g["part"]["label"] != "bolt24" for g in got)
 
 
+@pytest.mark.parametrize("dets", [scene("bolt24", "nut30"), scene("bolt16", "bolt24", "nut30")])
+def test_goal_pixels_cannot_promote_larger_decoy_when_smaller_bolt_is_unconfirmed(dets):
+    ev = FakeEv(("bore_m24", "hex_m30"), ("bolt24", "nut30"))
+    goals = planner.plan_goals(P2_TEXT, dets, FIX, evidence=ev)
+    assert [(g["part"]["label"], g["seat"]) for g in goals] == [("nut30", "hex_m30")]
+
+
+def test_edge_on_larger_nut_can_still_establish_a_size_comparison():
+    small, large = scene("nut24", "nut36")
+    large.update(length=0.063, width=0.033, hole=0.0)
+    ev = FakeEv(("hex_m30",), ("nut24",))
+    goals = planner.plan_goals("Put the smaller nut in its matching pocket.", [small, large], FIX, evidence=ev)
+    assert [(g["part"]["label"], g["seat"]) for g in goals] == [("nut24", "hex_m30")]
+
+
+@pytest.mark.parametrize("part_phrase", ["smaller bolt", "M24 bolt"])
+@pytest.mark.parametrize("marked, seat, origin", [
+    ("bore_m30", "bore_m30", "evidence"),
+    ("bore_m16", "bore_m24", "size"),
+])
+def test_size_qualified_bolt_uses_a_compatible_goal_bore(part_phrase, marked, seat, origin):
+    dets = scene("bolt24", "bolt30")
+    ev = FakeEv((marked,), ("bolt24",))
+    goals = planner.plan_goals(f"Insert the {part_phrase} into the hole.", dets, FIX, evidence=ev)
+    assert [(g["part"]["label"], g["seat"], g["seat_from"]) for g in goals] == [("bolt24", seat, origin)]
+
+
+@pytest.mark.parametrize("target", ["the hole", "the M30 hole"])
+def test_smaller_bolt_with_a_foreshortened_rival_requires_direct_move_evidence(target):
+    moving, clipped = scene("bolt24", "bolt30")
+    clipped.update(length=0.075, width=0.027)
+    ev = FakeEv(("bore_m30",), ("bolt24",))
+    text = f"Put the shorter bolt in {target}."
+    goals = planner.plan_goals(text, [moving, clipped], FIX, evidence=ev)
+    assert [(g["part"]["label"], g["seat"]) for g in goals] == [("bolt24", "bore_m30")]
+    assert planner.plan_goals(text, [moving], FIX, evidence=ev)
+    stationary = FakeEv(("bore_m30",), ())
+    assert not planner.plan_goals(text, [moving], FIX, evidence=stationary, track=[moving["xy"]])
+
+
+def test_bore_refinement_requires_an_isolated_moving_source_and_a_matching_request():
+    ev = FakeEv((), ("bolt24",))
+    matching = "Put the bolt in its matching hole."
+    target = scene("bolt24")
+    options = {"evidence": ev, "refine_bores": True}
+    assert planner.plan_goals(matching, target, FIX, **options)[0]["refine_bore"]
+    marked = FakeEv(("bore_m24",), ("bolt24",))
+    assert not planner.plan_goals(matching, target, FIX, evidence=marked, refine_bores=True)[0].get("refine_bore")
+    assert not planner.plan_goals("Put the M24 bolt in its hole.", target, FIX, **options)[0].get("refine_bore")
+    nearby = {**target[0], "label": "bolt24@b", "xy": [target[0]["xy"][0] + 0.04, target[0]["xy"][1]]}
+    assert not planner.plan_goals(matching, [*target, nearby], FIX, **options)[0].get("refine_bore")
+
+
+def test_vlm_cannot_bypass_shorter_bolt_guard():
+    from policy.scripted.policy import ScriptedTray
+
+    policy = ScriptedTray()
+    shorter, larger = scene("bolt16", "bolt24")
+    wanted = {"part": shorter, "kind": "bolt", "seat": "tray", "size": 16}
+    decoy = {**wanted, "part": larger}
+    text = "Move the shorter bolt into the tray."
+    assert policy._check_vlm_goals(text, [decoy], []) is None
+    assert policy._check_vlm_goals(text, [decoy], [wanted]) is None
+    assert policy._check_vlm_goals(text, [{**wanted, "size": 24}], [wanted]) == [wanted]
+
+
 def test_seat_never_planned_twice():
     ev = FakeEv(("bore_m24",), ("bolt24", "bolt24@b"))
     got = planner.plan_goals("Put both bolts in their matching holes.", scene("bolt24", "bolt24@b"), FIX, evidence=ev)

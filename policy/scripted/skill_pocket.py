@@ -444,6 +444,8 @@ def run(policy, goal: dict, obs, joints) -> None:
     st.variant = int(goal.get("attempt") or 0)
     st.seat = st.goal_seat = goal.get("seat")
     st.fixed_seat = seat_is_fixed(goal, getattr(policy, "evidence", None))
+    st.matching_size_select = goal.get("matching_size_select")
+    st.source_size_seat = _SIZE_SEAT.get(goal.get("size"), st.goal_seat)
     st.target = {"xy": list(det["xy"]), "flat_yaw": det.get("flat_yaw", 0.0), "survey": det,
                  "standing": det.get("hole", 1.0) < 0.03 and det.get("width", 1.0) < 0.04 and st.knocks < MAX_KNOCKS}
     steps = plan_look(policy._last_q(), det["xy"])
@@ -482,6 +484,15 @@ def _look_and_pick(policy, obs, joints) -> None:
         st.look_q = look[-1][0]
         return
     policy._say(f"pocket: close-up {None if m is None else _fmt(m)}")
+    if st.matching_size_select:
+        measured = NUTS[m["kind"]][2] if m is not None else None
+        matches = measured == st.source_size_seat
+        if measured and m["iou"] >= 0.85 and math.dist(m["xy"], st.target["xy"]) < 0.035:
+            matches = matches or ((st.matching_size_select == "small" and measured < st.source_size_seat)
+                                  or (st.matching_size_select == "large" and measured > st.source_size_seat))
+        if m is None or m["iou"] < 0.5 or not matches:
+            policy._say("pocket: close-up did not confirm the requested size")
+            _to_survey(policy, "done"); return
     if m is None or m["iou"] < 0.5:                             # fall back on the survey estimate
         m = {"xy": st.target["xy"], "flat_yaw": st.target["flat_yaw"],
              "kind": next((k for k, v in NUTS.items() if v[2] == st.seat), "nut_m30")}
@@ -504,6 +515,9 @@ def _check_and_insert(policy, obs, joints) -> None:
         _to_survey(policy, "survey" if st.attempts < MAX_ATTEMPTS else "done")
         return
     st.seat = choose_seat(st.target["kind"], st.goal_seat, st.fixed_seat)
+    if any(g["seat"] == st.seat for g in getattr(policy, "done_goals", ())):
+        policy._say("pocket: measured seat already used")
+        _to_survey(policy, "done"); return
     if st.seat != st.goal_seat:
         policy._say(f"pocket: {st.target['kind']} -> {st.seat} (goal said {st.goal_seat}, "
                     f"{'fixed' if st.fixed_seat else 'by size'})")
@@ -543,6 +557,8 @@ def _insert(policy, st, xy) -> None:
 
 def _finish(policy, obs, joints) -> None:
     if getattr(policy, "n_goals", None):          # the planner's policy: count it and re-survey for the next goal
+        if getattr(policy, "goal", None) is not None:
+            policy.goal = {**policy.goal, "seat": _state(policy).seat}
         policy.placed += 1
         _to_survey(policy)
     else:
