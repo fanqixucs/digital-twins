@@ -518,7 +518,7 @@ class _Tracked:
     """GoalEvidence whose part_change is 1 near the parts planned earlier (they may have been nudged)."""
     def __init__(self, ev, track):
         self.ev, self.track = ev, track
-        self.seat_change, self.masks, self.cams = ev.seat_change, ev.masks, ev.cams
+        self.seat_change = ev.seat_change
 
     def part_change(self, d):
         if any(math.dist(d["xy"], xy) < TRACK_R for xy in self.track):
