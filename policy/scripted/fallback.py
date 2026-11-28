@@ -178,8 +178,9 @@ def _engage_goal(p, obs, joints, goal) -> None:
         fb["goal_tries"][seat] = tries + 1
         p._say(f"fallback: planner goal {goal['kind']} at {np.round(det['xy'], 3).tolist()} -> {seat} (try {tries + 1})")
         p.phase = "fb_check"; return
-    p._say(f"fallback: planner goal -> {seat}: no more tries / no plan")
-    p.phase = "done"
+    p._say(f"fallback: planner goal -> {seat}: no more tries / no plan; on to the next goal")
+    p.placed += 1; fb["goal"] = None          # give this goal up; the planner moves on (stops once all are counted)
+    p.phase = "survey"
 
 
 def _stays(p, det) -> bool:
