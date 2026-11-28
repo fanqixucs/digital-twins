@@ -1,0 +1,146 @@
+"""Goal planner tests: an instruction table on synthetic detections, plus recorded engine scenes when present.
+
+Run: PYTHONPATH=rc_sdk:. uv run -q --no-project --with numpy --with opencv-python-headless --with pillow --with pytest \
+       python -m pytest -q tests/test_planner.py
+"""
+from __future__ import annotations
+
+import math
+import os
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from policy.scripted import planner
+
+FIX = (0.594, 0.009, -math.pi / 2)     # nominal fixture pose (base frame)
+TRAY = planner._tray_xy(FIX)
+
+# survey-view footprints measured on captured scenes (length, width, hole fraction)
+SHAPES = {
+    "bolt16": (0.060, 0.020, 0.0), "bolt24": (0.092, 0.041, 0.0), "bolt30": (0.115, 0.045, 0.0),
+    "nut24": (0.039, 0.038, 0.20), "nut30": (0.051, 0.049, 0.23), "nut36": (0.064, 0.060, 0.18),
+    "washer33": (0.058, 0.058, 0.31),
+    "c_washer12": (0.023, 0.022, 0.0), "c_washer16": (0.029, 0.028, 0.28), "c_washer20": (0.036, 0.035, 0.28),
+    "c_nut12": (0.018, 0.017, 0.0), "c_nut16": (0.024, 0.022, 0.0), "c_nut20": (0.031, 0.030, 0.0),
+}
+SPOTS = [(0.70, -0.15), (0.70, -0.34), (0.87, -0.07), (0.62, -0.25), (0.80, -0.22), (0.55, -0.40)]
+
+
+def scene(*labels):
+    dets = []
+    for i, lab in enumerate(labels):
+        L, W, hole = SHAPES[lab.split("@")[0]]
+        xy = SPOTS[i]
+        dets.append({"label": lab, "xy": list(xy), "length": L, "width": W, "hole": hole, "axis_yaw": 0.0,
+                     "head_yaw": 0.0, "flat_yaw": 0.0, "pixels": 300})
+    return dets
+
+
+def run(instr, labels):
+    return [(g["part"]["label"], g["seat"]) for g in planner.plan_goals(instr, scene(*labels), FIX)]
+
+
+P2 = ("bolt16", "bolt24", "nut30")
+CASES = [
+    # public bolt_to_tray
+    ("Pick up the bolt and place it in the tray.", ("bolt30",), [("bolt30", "tray")]),
+    ("Carry the bolt over to the tray.", ("bolt30", "c_nut16", "c_nut20"), [("bolt30", "tray")]),
+    ("Drop the washer into the tray.", ("washer33", "c_nut16", "c_nut20"), [("washer33", "tray")]),
+    ("Set the washer down in the tray.", ("c_nut12", "washer33"), [("washer33", "tray")]),
+    # public bolt_and_nut_to_fixture (every phrasing)
+    ("Insert the smaller bolt into the hole that matches its size, then seat the nut in the hex pocket that matches its size.",
+     P2, [("bolt16", "bore_m16"), ("nut30", "hex_m30")]),
+    ("Put the smaller bolt in the hole that matches its size and the nut in the hex pocket that matches its size.",
+     P2, [("bolt16", "bore_m16"), ("nut30", "hex_m30")]),
+    ("Seat the smaller bolt in its matching hole and the nut in its matching hex pocket.", P2 + ("c_washer16",),
+     [("bolt16", "bore_m16"), ("nut30", "hex_m30")]),
+    ("Insert the smaller bolt into its hole and seat the nut in its hex pocket.", P2, [("bolt16", "bore_m16"), ("nut30", "hex_m30")]),
+    ("Place the nut in the hex pocket that matches its size and the smaller bolt in the hole that matches its size.",
+     P2, [("nut30", "hex_m30"), ("bolt16", "bore_m16")]),
+    ("Put the smaller of the two bolts in its matching hole, then the nut in its matching hex pocket.",
+     P2 + ("c_washer12", "c_washer20"), [("bolt16", "bore_m16"), ("nut30", "hex_m30")]),
+    ("Insert the shorter bolt into the hole that matches its size, then seat the nut in the hex pocket that matches its size.",
+     P2, [("bolt16", "bore_m16"), ("nut30", "hex_m30")]),
+    ("Seat the nut in its hex pocket and the smaller bolt in its hole.", P2, [("nut30", "hex_m30"), ("bolt16", "bore_m16")]),
+    # hidden-style: sizes, comparatives, seats
+    ("Put the larger bolt in the hole that matches its size.", ("bolt16", "bolt24"), [("bolt24", "bore_m24")]),
+    ("Insert the longer bolt into its hole.", ("bolt16", "bolt30"), [("bolt30", "bore_m30")]),
+    ("Stand the bigger bolt in its matching hole.", ("bolt24", "bolt30"), [("bolt30", "bore_m30")]),
+    ("Put the smaller bolt in the tray.", ("bolt16", "bolt24", "c_nut12"), [("bolt16", "tray")]),
+    ("Put the M24 bolt in its hole.", ("bolt16", "bolt24", "bolt30"), [("bolt24", "bore_m24")]),
+    ("Put the M30x100 bolt into the matching hole.", ("bolt16", "bolt30"), [("bolt30", "bore_m30")]),
+    ("Seat the smaller nut in the hex pocket that matches its size.", ("nut24", "nut36"), [("nut24", "hex_m24")]),
+    ("Put the larger of the two nuts in its matching hex pocket.", ("nut24", "nut36", "c_washer16"), [("nut36", "hex_m36")]),
+    ("Seat the M36 nut in its pocket.", ("nut24", "nut36"), [("nut36", "hex_m36")]),
+    ("Seat the nut in its hex pocket.", ("nut24", "c_washer12", "c_washer16"), [("nut24", "hex_m24")]),
+    ("Put the nut in the tray.", ("nut30", "c_washer12", "c_washer20"), [("nut30", "tray")]),
+    ("Put the bolt in its matching hole and the nut in its matching hex pocket.", ("bolt30", "nut24", "c_washer20"),
+     [("bolt30", "bore_m30"), ("nut24", "hex_m24")]),
+    ("Seat the nut in the hex pocket that matches its size, then insert the bolt into its hole.", ("bolt24", "nut36"),
+     [("nut36", "hex_m36"), ("bolt24", "bore_m24")]),
+    ("Before seating the nut, insert the bolt into its hole.", ("bolt16", "nut30"), [("bolt16", "bore_m16"), ("nut30", "hex_m30")]),
+    ("Put both nuts in their matching hex pockets.", ("nut24", "nut36", "c_washer12"),
+     [("nut24", "hex_m24"), ("nut36", "hex_m36")]),
+    ("Put the bolt and the washer in the tray.", ("bolt24", "washer33", "c_nut12"), [("bolt24", "tray"), ("washer33", "tray")]),
+    ("Place the washer and the bolt in the tray.", ("bolt24", "washer33"), [("washer33", "tray"), ("bolt24", "tray")]),
+    ("Place the washer over the hole that matches its size.", ("washer33", "nut30"), [("washer33", "bore_m30")]),
+    ("Place the washer over the largest hole, then insert the bolt through the washer.", ("washer33", "bolt30"),
+     [("washer33", "bore_m30"), ("bolt30", "bore_m30")]),
+    ("Insert the bolt into the smallest hole.", ("bolt16",), [("bolt16", "bore_m16")]),
+    ("Put the bolt nearer the tray in the tray.", ("bolt24", "bolt24@b"), None),   # position: checked below
+    ("Put the nut farther from the robot in its hex pocket.", ("nut30", "nut30@b"), None),
+]
+
+
+@pytest.mark.parametrize("instr,labels,expected", [c for c in CASES if c[2] is not None])
+def test_instruction_table(instr, labels, expected):
+    assert run(instr, labels) == expected
+
+
+def test_position_selectors():
+    dets = scene("bolt24", "bolt24@b")
+    near = min(dets, key=lambda d: math.dist(d["xy"], TRAY))["label"]
+    assert [g["part"]["label"] for g in planner.plan_goals("Put the bolt nearer the tray in the tray.", dets, FIX)] == [near]
+    far = max(dets, key=lambda d: math.dist(d["xy"], (0, 0)))["label"]
+    got = planner.plan_goals("Put the bolt farther from the robot into its hole.", dets, FIX)
+    assert [(g["part"]["label"], g["seat"]) for g in got] == [(far, "bore_m24")]
+
+
+def test_no_decoy_when_unnamed():
+    # "the bolt" with a big bolt and a small one and no goal images: never two goals, only one bolt
+    goals = planner.plan_goals("Put the bolt in the tray.", scene("bolt16", "bolt30"), FIX)
+    assert len(goals) == 1
+
+
+def test_parse_shapes():
+    w = planner.parse_instruction("Put the smaller of the two bolts in its matching hole, then the nut in its matching hex pocket.")
+    assert [(x.kind, x.select, x.count) for x in w] == [("bolt", "small", 1), ("nut", None, 1)]
+    w = planner.parse_instruction("Insert the bolt nearer the tray into the hole that matches its size.")
+    assert w[0].select == "near_tray" and w[0].seat == "match:hole"
+    assert planner.parse_instruction("Do something.") == []
+
+
+# ------------------------------------------------------------------ recorded scenes (engine captures)
+SCENES = Path(os.environ.get("PLANNER_SCENES", Path(__file__).with_name("planner_scenes")))
+
+
+def _scene_files():
+    return sorted(SCENES.glob("*.json")) if SCENES.is_dir() else []
+
+
+@pytest.mark.parametrize("js", _scene_files(), ids=lambda p: p.stem)
+def test_recorded_scene(js):
+    import json
+    t = json.loads(js.read_text())
+    d = np.load(js.with_suffix(".npz"))
+    q0 = np.array(t["joint_pos0"])
+    fixture = tuple(t["fixture_fit"])
+    dets = t["survey_dets"]
+    cur = {k: d[f"cur_{k}"] for k in ("wrist", "left", "right") if f"cur_{k}" in d}
+    goal = {k: d[f"goal_{k}"] for k in ("wrist", "left", "right") if f"goal_{k}" in d}
+    for instr in (t["instruction"], ""):          # "": goal images only
+        goals = planner.plan_goals(instr, dets, fixture, goal_images=goal, cams=cur, joint_pos=q0)
+        got = sorted((min(t["parts"], key=lambda n: math.dist(t["parts"][n]["xy"], g["part"]["xy"])), g["seat"]) for g in goals)
+        assert got == sorted((g["part"], g["seat"]) for g in t["goals"]), instr

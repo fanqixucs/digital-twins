@@ -201,9 +201,21 @@ def _ordered(t: str, parts: list[Want]) -> list[Want]:
 
 
 # ------------------------------------------------------------------ detections -> kind / size
-def _clean(dets: list[dict]) -> list[dict]:
-    """Drop artefacts (a thin 26-px sliver far from the work area) and merge a bolt split in two blobs."""
-    out = [d for d in dets if d.get("width", 1) > 0.008 and 0.25 < d["xy"][0] < 1.15 and abs(d["xy"][1]) < 0.75]
+def _on_fixture(xy, fixture_pose, margin: float = 0.01) -> bool:
+    if fixture_pose is None:
+        return False
+    x, y, yaw = fixture_pose
+    dx, dy = xy[0] - x, xy[1] - y
+    c, s = math.cos(yaw), math.sin(yaw)
+    lx, ly = c * dx + s * dy, -s * dx + c * dy
+    return abs(lx) < 0.125 + margin and abs(ly) < 0.115 + margin
+
+
+def _clean(dets: list[dict], fixture_pose=None) -> list[dict]:
+    """Drop artefacts (a thin 26-px sliver far from the work area) and parts already on the fixture (placed ones),
+    and merge a bolt split in two blobs."""
+    out = [d for d in dets if d.get("width", 1) > 0.008 and 0.25 < d["xy"][0] < 1.15 and abs(d["xy"][1]) < 0.75
+           and not _on_fixture(d["xy"], fixture_pose)]
     merged = True
     while merged:
         merged = False
@@ -236,7 +248,8 @@ def kind_scores(d: dict) -> dict[str, float]:
     L, W, hole = d["length"], d["width"], d.get("hole", 0.0)
     e = L / max(W, 1e-3)
     D = footprint(d)
-    bolt = 1.0 if (L > 0.075 and e > 1.5) or (L > 0.042 and e > 1.9) else (0.5 if L > 0.05 and e > 1.6 else 0.0)
+    # a nut standing on a flat is elongated too (M30: 53 x 28 mm): short footprints need a clearly bolt-like ratio
+    bolt = 1.0 if (L > 0.075 and e > 1.5) or (L > 0.042 and e > 2.1) else (0.5 if L > 0.045 and e > 1.6 else 0.0)
     washer = 0.0
     if 0.052 < D < 0.066 and abs(L - W) < 0.006 and hole > 0.27:
         washer = 1.0
@@ -245,7 +258,8 @@ def kind_scores(d: dict) -> dict[str, float]:
     nut = 0.0
     if bolt < 1.0 and washer < 1.0:
         if 0.036 <= D <= 0.080 and not (hole > 0.27 and D < 0.04):
-            nut = 1.0 if D >= 0.040 or hole < 0.25 else 0.5
+            round_ = abs(L - W) < 0.008 or 0.12 < hole < 0.27
+            nut = (1.0 if D >= 0.040 or hole < 0.25 else 0.5) * (1.0 if round_ else 0.6)
         elif 0.033 <= D < 0.036 and hole < 0.2:
             nut = 0.4
     return {"bolt": bolt, "nut": nut, "washer": washer}
@@ -424,7 +438,7 @@ def plan_goals(instruction: str, dets: list[dict], fixture_pose=None, goal_image
     goal_images / cams: {camera: RGB array} of the goal and of the step-0 view (with the arm at home, `joint_pos`
     the step-0 joints) - or pass a prebuilt `evidence`. Only parts the instruction (or, failing that, the goal
     picture) asks for are returned, so a decoy is never picked on purpose."""
-    dets = _clean(dets or [])
+    dets = _clean(dets or [], fixture_pose)
     ev = evidence
     if ev is None and goal_images is not None and cams is not None and joint_pos is not None:
         try:
@@ -445,6 +459,10 @@ def plan_goals(instruction: str, dets: list[dict], fixture_pose=None, goal_image
             if w.kind != "bolt" and ev is not None and len(cands) > 1:
                 moving = [d for d in cands if (ev.part_change(d) or 0) > 0.15]
                 cands = moving or cands
+        if ev is not None:
+            cands = _by_evidence(cands, dets, used, ev)
+            if not cands:
+                continue          # nothing that the goal picture moves: placing a part that stays would risk a decoy
         chosen = _pick(cands, w, w.kind, fixture_pose, ev, n)
         if w.count != "all" and isinstance(w.count, int) and w.count > 1:
             chosen = chosen[: w.count]
@@ -461,21 +479,47 @@ def plan_goals(instruction: str, dets: list[dict], fixture_pose=None, goal_image
     return goals
 
 
+MOVED, STAYS = 0.12, 0.05
+
+
+def _by_evidence(cands: list[dict], dets: list[dict], used: set, ev: GoalEvidence) -> list[dict]:
+    """Goal parts leave their spot in the goal picture; decoys and clutter stay. Keep the candidates that move; if
+    none of them does (the target was not recognised as its kind: a standing bolt seen as its head, a bolt broken
+    in two blobs), take the unused part-sized detections that move."""
+    ch = {id(d): ev.part_change(d) for d in dets}
+    moved = [d for d in cands if ch[id(d)] > MOVED]
+    if moved:
+        return moved
+    unknown = [d for d in cands if not ch[id(d)] == ch[id(d)] or STAYS <= ch[id(d)] <= MOVED]   # nan: not in view
+    if unknown:
+        return unknown
+    return [d for d in dets if id(d) not in used and ch[id(d)] > MOVED and footprint(d) > 0.025]
+
+
 def _from_evidence(dets: list[dict], ev: GoalEvidence | None) -> list[dict]:
     """No part named: the parts whose spot changes go to the seats that change (by kind)."""
     if ev is None:
         return []
-    moving = sorted(((ev.part_change(d), d) for d in dets if max(kind_scores(d).values()) >= 0.5),
+    moving = sorted(((ev.part_change(d), d) for d in dets if footprint(d) > 0.025),
                     key=lambda sd: -(sd[0] if sd[0] == sd[0] else -1))
+    moving = [(s, d) for s, d in moving if s > MOVED]
+    tray = ev.seat_change.get("tray", 0) > 0.25
+    holes, pockets = ev.filled(BORES), ev.filled(POCKETS)
     out, taken = [], set()
-    for s, d in moving:
-        if not s > 0.25:
-            break
+    # nut-like parts to the changed pockets first, the rest to the changed holes (by size), else the tray
+    for s, d in sorted(moving, key=lambda sd: -kind_scores(sd[1])["nut"]):
         kind = _kind_of(d)
-        seat = _resolve_seat("match:" + ("pocket" if kind == "nut" else "hole"), d, kind, ev, taken)
-        if ev.seat_change.get("tray", 0) > 0.25 and seat not in ev.filled((*BORES, *POCKETS)):
+        if kind == "nut" and [p for p in pockets if p not in taken]:
+            seat = _resolve_seat("match:pocket", d, "nut", ev, taken)
+        elif [h for h in holes if h not in taken]:
+            kind = kind if kind in ("bolt", "washer") else "bolt"
+            seat = _resolve_seat("match:hole", d, kind, ev, taken)
+        elif tray:
             seat = "tray"
-        taken.add(seat)
+        else:
+            continue
+        if seat != "tray":
+            taken.add(seat)
         out.append({"part": d, "seat": seat, "kind": kind, "size": size_of(d, kind) if kind != "washer" else 33})
     return out
 
