@@ -1,0 +1,185 @@
+{
+ "pack": "pocket",
+ "tasks": [
+  {
+   "task_id": "h_nut_to_pocket",
+   "kind": "tabletop",
+   "visibility": "hidden",
+   "wire_id": "1",
+   "instructions": [
+    "Seat the nut in the hex pocket that matches its size.",
+    "Put the nut in its matching hex pocket.",
+    "Place the nut in the hex pocket that fits it."
+   ],
+   "parts": [
+    {
+     "id": "nut",
+     "part": "nut_m30",
+     "spawn": {
+      "xy": [
+       0.87,
+       -0.07
+      ],
+      "jitter": [
+       0.03,
+       0.04
+      ],
+      "yaw_deg": 0,
+      "yaw_jitter_deg": 30
+     }
+    }
+   ],
+   "goals": [
+    {
+     "part": "nut",
+     "seat": "hex_m30"
+    }
+   ],
+   "ordered": false,
+   "clutter": [
+    {
+     "part": "washer_m12"
+    },
+    {
+     "part": "washer_m16"
+    }
+   ]
+  },
+  {
+   "task_id": "h_nut36_to_pocket",
+   "kind": "tabletop",
+   "visibility": "hidden",
+   "wire_id": "2",
+   "instructions": [
+    "Seat the nut in the hex pocket that matches its size.",
+    "Put the nut in its matching hex pocket.",
+    "Place the nut in the hex pocket that fits it."
+   ],
+   "parts": [
+    {
+     "id": "nut",
+     "part": "nut_m36",
+     "spawn": {
+      "xy": [
+       0.87,
+       -0.07
+      ],
+      "jitter": [
+       0.03,
+       0.04
+      ],
+      "yaw_deg": 0,
+      "yaw_jitter_deg": 30
+     }
+    }
+   ],
+   "goals": [
+    {
+     "part": "nut",
+     "seat": "hex_m36"
+    }
+   ],
+   "ordered": false,
+   "clutter": [
+    {
+     "part": "washer_m12"
+    },
+    {
+     "part": "washer_m16"
+    }
+   ]
+  },
+  {
+   "task_id": "h_nut24_to_pocket",
+   "kind": "tabletop",
+   "visibility": "hidden",
+   "wire_id": "3",
+   "instructions": [
+    "Seat the nut in the hex pocket that matches its size.",
+    "Put the nut in its matching hex pocket.",
+    "Place the nut in the hex pocket that fits it."
+   ],
+   "parts": [
+    {
+     "id": "nut",
+     "part": "nut_m24",
+     "spawn": {
+      "xy": [
+       0.72,
+       -0.22
+      ],
+      "jitter": [
+       0.03,
+       0.04
+      ],
+      "yaw_deg": 0,
+      "yaw_jitter_deg": 30
+     }
+    }
+   ],
+   "goals": [
+    {
+     "part": "nut",
+     "seat": "hex_m24"
+    }
+   ],
+   "ordered": false,
+   "clutter": [
+    {
+     "part": "washer_m12"
+    },
+    {
+     "part": "washer_m16"
+    }
+   ]
+  },
+  {
+   "task_id": "h_nut_edge_to_pocket",
+   "kind": "tabletop",
+   "visibility": "hidden",
+   "wire_id": "4",
+   "instructions": [
+    "Seat the nut in the hex pocket that matches its size.",
+    "Put the nut in its matching hex pocket.",
+    "Place the nut in the hex pocket that fits it."
+   ],
+   "parts": [
+    {
+     "id": "nut",
+     "part": "nut_m30",
+     "spawn": {
+      "xy": [
+       0.87,
+       -0.07
+      ],
+      "jitter": [
+       0.03,
+       0.04
+      ],
+      "yaw_deg": 0,
+      "yaw_jitter_deg": 30,
+      "pose": {
+       "lying": 1,
+       "on_edge": 1
+      }
+     }
+    }
+   ],
+   "goals": [
+    {
+     "part": "nut",
+     "seat": "hex_m30"
+    }
+   ],
+   "ordered": false,
+   "clutter": [
+    {
+     "part": "washer_m12"
+    },
+    {
+     "part": "washer_m16"
+    }
+   ]
+  }
+ ]
+}

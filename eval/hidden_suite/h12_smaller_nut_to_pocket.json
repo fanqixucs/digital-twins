@@ -1,0 +1,86 @@
+{
+ "task_id": "h12_smaller_nut_to_pocket",
+ "kind": "tabletop",
+ "visibility": "hidden",
+ "wire_id": "1",
+ "description": "M24 and M36 nuts; 'smaller' -> hex_m24; the M36 is a decoy for every pocket.",
+ "instructions": [
+  "Seat the smaller nut in the hex pocket that matches its size.",
+  "Put the smaller nut in its matching pocket.",
+  "Place the little nut in the pocket it fits.",
+  "Seat the smaller of the two nuts in its hex pocket.",
+  {
+   "text": "Put the nut nearer the robot in its matching hex pocket.",
+   "when": [
+    "nearest:small_nut:robot"
+   ]
+  }
+ ],
+ "parts": [
+  {
+   "id": "small_nut",
+   "part": "nut_m24",
+   "spawn": {
+    "xy": [
+     0.58,
+     -0.3
+    ],
+    "jitter": [
+     0.05,
+     0.04
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180,
+    "pose": {
+     "lying": 3,
+     "on_edge": 1
+    }
+   }
+  },
+  {
+   "id": "large_nut",
+   "part": "nut_m36",
+   "spawn": {
+    "xy": [
+     0.82,
+     -0.27
+    ],
+    "jitter": [
+     0.05,
+     0.04
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180,
+    "pose": {
+     "lying": 3,
+     "on_edge": 1
+    }
+   }
+  }
+ ],
+ "goals": [
+  {
+   "part": "small_nut",
+   "seat": "hex_m24"
+  }
+ ],
+ "decoys": [
+  {
+   "part": "large_nut",
+   "not_in": [
+    "hex_m24",
+    "hex_m30",
+    "hex_m36"
+   ]
+  }
+ ],
+ "clutter": [
+  {
+   "part": "washer_m12"
+  },
+  {
+   "part": "washer_m16"
+  }
+ ],
+ "spawn_swap": true
+}

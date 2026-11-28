@@ -1,0 +1,57 @@
+{
+ "task_id": "h03_m30_to_bore",
+ "kind": "tabletop",
+ "visibility": "hidden",
+ "wire_id": "1",
+ "description": "M30x100 bolt near the robot (low x) -> 35 mm bore.",
+ "instructions": [
+  "Insert the bolt into the hole that matches its size.",
+  "Put the big bolt in its hole.",
+  "Seat the M30 bolt in the matching bore.",
+  "Place the bolt into the hole it fits.",
+  "Pick up the bolt and stand it in the right hole."
+ ],
+ "parts": [
+  {
+   "id": "bolt",
+   "part": "bolt_m30x100",
+   "spawn": {
+    "xy": [
+     0.5,
+     -0.3
+    ],
+    "jitter": [
+     0.06,
+     0.06
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180,
+    "pose": {
+     "lying": 2,
+     "standing": 1,
+     "leaning": 1
+    }
+   }
+  }
+ ],
+ "goals": [
+  {
+   "part": "bolt",
+   "seat": "bore_m30"
+  }
+ ],
+ "clutter": [
+  {
+   "part": "nut_m12"
+  },
+  {
+   "part": "nut_m16"
+  },
+  {
+   "part": "nut_m20"
+  },
+  {
+   "part": "washer_m12"
+  }
+ ]
+}

@@ -1,0 +1,57 @@
+{
+ "task_id": "h13_bolt_cluttered_to_tray",
+ "kind": "tabletop",
+ "visibility": "hidden",
+ "wire_id": "1",
+ "description": "M24 bolt with 3-4 clutter nuts allowed to touch it -> tray.",
+ "instructions": [
+  "Put the bolt in the tray.",
+  "Pick the bolt out of the clutter and place it in the tray.",
+  "Move the bolt to the tray and leave the nuts.",
+  "Place only the bolt in the tray.",
+  "Carry the bolt over to the tray."
+ ],
+ "parts": [
+  {
+   "id": "bolt",
+   "part": "bolt_m24x70",
+   "spawn": {
+    "xy": [
+     0.74,
+     -0.3
+    ],
+    "jitter": [
+     0.06,
+     0.06
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180,
+    "pose": {
+     "lying": 2,
+     "leaning": 1,
+     "standing": 1
+    }
+   }
+  }
+ ],
+ "goals": [
+  {
+   "part": "bolt",
+   "seat": "tray"
+  }
+ ],
+ "clutter": [
+  {
+   "part": "nut_m12"
+  },
+  {
+   "part": "nut_m16"
+  },
+  {
+   "part": "nut_m20"
+  },
+  {
+   "part": "washer_m20"
+  }
+ ]
+}
