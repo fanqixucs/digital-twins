@@ -19,6 +19,10 @@ from . import geom, ik, motion, perception
 FIXTURE_RELEASE_Z = 0.085   # gripperframe height over a hole / pocket: the held part's bottom ~1.5 cm over the fixture top
 MIN_STEPS_LEFT = 260        # a pick, carry and release needs ~200 steps; don't start one that can't finish
 MAX_TRIES = 2               # grasp attempts per named part
+RETRY_UNTIL = 850           # last step a full retry may start (successes take 200-450 steps)
+MAX_ROUNDS = 6              # re-survey / re-plan / retry rounds per episode
+SEATED = 0.25               # changed fraction at a seat vs the first survey view: a part arrived there
+SEAT_R = {"tray": 0.06}     # seat check radius (m); holes / pockets 0.018
 SIZE_TOL = 0.2              # a named size matches a detection within 20 % of the part's footprint
 SEAT_TOL = 0.15             # an unnamed size: the measured footprint is within 15 % of the seat's part
 GAP = 0.15                  # "smaller" / "larger": the winner is at least 15 % apart from the runner-up
@@ -131,10 +135,7 @@ def engage(p, obs, joints, goal=None) -> None:
     """Called at the survey pose when no skill applies or a skill gave up: start carrying the next named part. With a
     planner goal (a seat without a skill), carry that goal's part to that seat instead of re-reading the instruction."""
     from .policy import _rgb
-    fb = getattr(p, "fb", None)
-    if fb is None:
-        fb = p.fb = {"jobs": parse(obs.get("instruction") or ""), "tries": 0}
-        p._say(f"fallback: named parts {fb['jobs']}")
+    fb = _fb(p, obs)
     if goal is not None:
         _engage_goal(p, obs, joints, goal); return
     if p.fixture is None or int(obs.get("step") or 0) > 1200 - MIN_STEPS_LEFT:
@@ -163,9 +164,83 @@ def engage(p, obs, joints, goal=None) -> None:
     p.phase = "done"
 
 
+def _fb(p, obs) -> dict:
+    if getattr(p, "fb", None) is None:
+        p.fb = {"jobs": parse(obs.get("instruction") or ""), "tries": 0, "rounds": 0}
+        p._say(f"fallback: named parts {p.fb['jobs']}")
+    return p.fb
+
+
+# ---------------------------------------------------------------- never give up: check the seats, retry
+def watch(p, obs) -> None:
+    """At the first survey pose: keep the wrist view as the reference for the seat check."""
+    from .policy import _rgb
+    fb = _fb(p, obs)
+    if fb.get("ref") is None:
+        fb["ref"] = _rgb(obs["images"]["wrist"])
+
+
+def goal_seats(p) -> list[str]:
+    """Seats that change between the step-0 and the goal images (planner.GoalEvidence)."""
+    ev = getattr(p, "evidence", None)
+    return ev.filled(list(ev.seat_change)) if ev is not None else []
+
+
+def seated(p, obs, joints, seats) -> set[str]:
+    """Seats where something arrived since the first survey view (same wrist pose: an exact pixel comparison)."""
+    from .planner import GoalEvidence, seat_world
+    from .policy import _rgb
+    ev = GoalEvidence.from_images({"wrist": p.fb["ref"]}, {"wrist": _rgb(obs["images"]["wrist"])}, joints)
+    out = set()
+    for s in seats:
+        ch = ev.change_at(seat_world(p.fixture, s), SEAT_R.get(s, 0.018))
+        if not ch == ch or ch > SEATED:              # no view of it: count it (never re-pick a placed part)
+            out.add(s)
+    return out
+
+
+def on_done(p, obs, joints) -> None:
+    """The policy reached "done" (finished, or a skill / grasp gave up): go to the survey pose and review."""
+    fb = _fb(p, obs)
+    if fb.get("final"):
+        return
+    p._push(motion.joint_path(p._last_q(), perception.SURVEY_Q), 1.0); p._hold(4, 1.0)
+    p.phase = "fb_review"
+
+
+def _review(p, obs, joints) -> None:
+    fb, step = p.fb, int(obs.get("step") or 0)
+    seats = goal_seats(p) if fb.get("ref") is not None and p.fixture is not None else []
+    ok = seated(p, obs, joints, seats) if seats else set()
+    fb["seated"] = ok
+    n, placed = p.n_goals or 0, p.placed
+    if seats:
+        missing = [s for s in seats if s not in ok]
+        complete = not missing and placed >= n
+    else:
+        missing = []
+        complete = not (p.todo or placed < n)
+    p._say(f"check: goal seats {seats} filled {sorted(ok)}; placed {placed}/{n}; round {fb['rounds']}")
+    if complete or fb.get("partial"):
+        fb["final"] = True; p.phase = "done"; return
+    if step <= RETRY_UNTIL and fb["rounds"] < MAX_ROUNDS:
+        from . import skill_pocket
+        fb["rounds"] += 1
+        p.placed = max(0, min(placed, n - len(missing))) if seats else placed
+        p._hole_tries = None
+        st = skill_pocket._state(p); st.attempts = st.knocks = 0
+        p.attempts, p.blocked, p.skill, p.measured = 0, False, None, None
+        fb.update(abandoned=set(), goal_tries={}, goal=None, tries=0, jobs=parse(obs.get("instruction") or ""))
+        p._say(f"retry round {fb['rounds']}: re-survey and re-plan")
+        p.phase = "survey"; return
+    fb["partial"] = True                             # out of time: carry what is left for partial credit
+    goal = getattr(p, "fb_goal", None)
+    engage(p, obs, joints, goal if goal is not None and goal["seat"] not in ok else None)
+
+
 def next_goal(p, goal, goals=()):
     """The planner's first goal the fallback has not given up on (the planner keeps listing a part left where it was)."""
-    gave_up = (p.fb or {}).get("abandoned", set())
+    gave_up = (p.fb or {}).get("abandoned", set()) | (p.fb or {}).get("seated", set())
     nxt = next((g for g in (goal, *goals) if g["seat"] not in gave_up), None)
     if nxt is None:
         p.phase = "done"
@@ -237,6 +312,10 @@ def step(p, obs, joints) -> None:
             p.blocked = grip >= HELD[1]
             p._push(motion.joint_path(p._last_q(), perception.SURVEY_Q), 1.0); p._hold(6, 1.0)
         p.phase = "fb_survey"
+    elif p.phase == "fb_review":
+        if np.abs(joints - np.asarray(perception.SURVEY_Q)).max() > 0.01:
+            p._hold(4); return
+        _review(p, obs, joints)
     elif p.phase == "fb_survey":
         if np.abs(joints - np.asarray(perception.SURVEY_Q)).max() > 0.01:
             p._hold(4); return

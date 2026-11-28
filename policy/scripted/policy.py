@@ -321,8 +321,6 @@ class ScriptedTray(Policy):
         self.fb_goal = goal
         if skill is not None:
             if skill(self, goal, obs, joints) is not False:
-                if self.phase == "done":        # the skill gave up
-                    fallback.engage(self, obs, joints, goal)
                 return
             self._say(f"{goal['seat']} skill declined")
         if plan_in_twin is not None and {(g["kind"], g["seat"]) for g in goals} <= self.TWIN_GOALS:
@@ -375,6 +373,8 @@ class ScriptedTray(Policy):
     def _step(self, obs) -> None:
         joints = np.asarray(obs["proprio"]["joint_pos"], float)
         grip = float(obs["proprio"]["gripper"])
+        if self.phase == "done":            # finished or gave up: fallback.py checks the seats and retries
+            fallback.on_done(self, obs, joints)
         if self.phase == "start":
             t0 = time.time()
             (x, y, yaw), score = perception.fit_fixture(_rgb(obs["images"]["wrist"]), joints)
@@ -397,6 +397,7 @@ class ScriptedTray(Policy):
             else:
                 if np.abs(joints - np.asarray(perception.SURVEY_Q)).max() > 0.01:
                     self._hold(4); return
+                fallback.watch(self, obs)
                 dets = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints)
                 bolts = [d for d in dets if d["hole"] <= 0.05 and d["length"] > 0.025]
                 if len(bolts) > 1 and any(w in text + " " for w in SIZE_WORDS):
@@ -470,8 +471,6 @@ class ScriptedTray(Policy):
                 self.skill.step(obs, joints, grip)
             else:                               # pocket skill: a function(policy, obs, joints)
                 self.skill(self, obs, joints)
-            if self.phase == "done":    # the skill gave up
-                self._push(motion.joint_path(self._last_q(), perception.SURVEY_Q), 1.0); self.phase = "fb_survey"
         elif self.phase.startswith("fb_"):
             fallback.step(self, obs, joints)
         elif self.phase == "twin":
