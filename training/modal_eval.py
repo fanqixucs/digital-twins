@@ -139,7 +139,11 @@ def evaluate(
     weights = Path("/tmp/weights")
     weights.mkdir(exist_ok=True)
     (weights / "policy").symlink_to(ckpt_dir.resolve())
-    (weights / "smolvlm2").symlink_to(snapshot_download(BACKBONE))
+    try:  # use the copy cached on the Volume first: works even if the HF token is missing or broken
+        backbone = snapshot_download(BACKBONE, local_files_only=True)
+    except Exception:
+        backbone = snapshot_download(BACKBONE)
+    (weights / "smolvlm2").symlink_to(backbone)
     volume.commit()  # keep the backbone download cached
     print(f"weights: policy -> {ckpt_dir}", flush=True)
 
