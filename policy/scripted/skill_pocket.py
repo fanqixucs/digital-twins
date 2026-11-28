@@ -274,3 +274,50 @@ def plan_insert(q0, fixture, kind: str, seat: str | None = None, slow: float = 0
     if r is not None:
         out += _steps(r, 1.0)
     return out
+
+
+# ------------------------------------------------------------------ a nut standing on a side flat: knock it over first
+def measure_standing(rgb: np.ndarray, joints, xy_guess, robot: np.ndarray | None = None, height: float = 0.046):
+    """Footprint of a nut standing on edge, from the close-up: centre xy and the heading of its axis (the short side of
+    its top-view rectangle). Returns a dict or None."""
+    T, f = geom.wrist_camera(joints), geom.focal("wrist")
+    m = part_mask(rgb, robot)
+    n, lab, stats, cent = cv2.connectedComponentsWithStats(m, 8)
+    uv0, _ = geom.project(T, f, np.array([[xy_guess[0], xy_guess[1], TABLE_Z + 0.02]]))
+    ks = [k for k in range(1, n) if stats[k, cv2.CC_STAT_AREA] >= 150]
+    if not ks:
+        return None
+    k = min(ks, key=lambda k: float(np.hypot(*(cent[k] - uv0[0]))))
+    cnts, _ = cv2.findContours((lab == k).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    pts = geom.to_plane(T, f, cnts[0][:, 0, :].astype(float), TABLE_Z + height)[:, :2].astype(np.float32)
+    (cx, cy), (w, h), ang = cv2.minAreaRect(pts)
+    a = math.radians(ang)
+    axis = a if w < h else a + math.pi / 2          # direction of the short side = the nut's axis
+    return {"xy": [float(cx), float(cy)], "axis_yaw": _wrap(axis), "dims": sorted([float(w), float(h)])}
+
+
+def plan_knock(q0, nut: dict, fixture, height: float = 0.046, thick: float = 0.0256, travel: float = 0.07):
+    """Push a nut standing on edge over (along its axis, away from the fixture) with the closed fingers, near its top."""
+    x, y = nut["xy"]
+    a = nut["axis_yaw"]
+    d = np.array([math.cos(a), math.sin(a)])
+    to_fix = np.array([fixture[0] - x, fixture[1] - y])
+    if d @ to_fix > 0:                                # push away from the fixture
+        d, a = -d, a + math.pi
+    yaw = min((a, a + math.pi, a - math.pi), key=lambda v: abs(_wrap(v - tool_yaw(q0))))   # finger axis along the push
+    R = ik.rot_topdown(yaw)
+    z = TABLE_Z + height - 0.012 + PAD_DROP
+    start = np.array([x, y]) - d * (0.5 * thick + 0.035)
+    end = np.array([x, y]) + d * (travel - 0.5 * thick - 0.035)
+    out = []
+    q = np.asarray(q0, float)
+    a1 = motion.move_to(q, [start[0], start[1], LOOK_Z], R)
+    if a1 is None:
+        return None
+    out += _steps(a1, 0.0)
+    for target, step in (([start[0], start[1], z], 0.008), ([end[0], end[1], z], 0.004), ([end[0], end[1], LOOK_Z], 0.008)):
+        p = motion.cart_path(out[-1][0], target, R, step=step)
+        if p is None:
+            return None
+        out += _steps(p, 0.0)
+    return out + _hold(out, 3)

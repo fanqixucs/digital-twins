@@ -151,6 +151,7 @@ class ScriptedTray(Policy):
         self.segments = []
         self.memo = None
         self.look_q = None
+        self.knocks = 0
         self.log: list[str] = []
 
     def load(self) -> None:
@@ -299,7 +300,8 @@ class ScriptedTray(Policy):
             nut = min(nuts, key=lambda d: d["length"])
         else:
             nut = max(nuts, key=lambda d: d["length"])
-        self.target = {"xy": nut["xy"], "flat_yaw": nut["flat_yaw"], "survey": nut}
+        standing = nut["hole"] < 0.03 and nut["width"] < 0.04 and self.knocks < 2
+        self.target = {"xy": nut["xy"], "flat_yaw": nut["flat_yaw"], "survey": nut, "standing": standing}
         steps = skill_pocket.plan_look(self._last_q(), nut["xy"])
         self._say(f"pocket: nut at {[round(v, 3) for v in nut['xy']]} (len {nut['length']:.3f}, hole {nut['hole']:.2f}); look {None if steps is None else len(steps)} steps")
         if steps is None:
@@ -311,6 +313,19 @@ class ScriptedTray(Policy):
     def _pocket_pick(self, obs, joints) -> None:
         if np.abs(joints - self.look_q).max() > 0.01:
             self._hold(3); return
+        if self.target.get("standing"):        # on edge: knock it flat, then start over from the survey
+            m = skill_pocket.measure_standing(_rgb(obs["images"]["wrist"]), joints, self.target["xy"], perception._robot_mask())
+            self._say(f"pocket: nut on edge {m}; knocking it over")
+            if m is None:
+                m = {"xy": self.target["xy"], "axis_yaw": self.target["survey"]["axis_yaw"] + math.pi / 2}
+            steps = skill_pocket.plan_knock(self._last_q(), m, self.fixture)
+            self.knocks += 1
+            if steps is None:
+                self._say("pocket: no knock plan"); self.phase = "done"; return
+            self._push_steps(steps)
+            self._push(motion.joint_path(self._last_q(), perception.SURVEY_Q), 1.0); self._hold(6, 1.0)
+            self.phase = "survey"
+            return
         m = skill_pocket.measure_nut(_rgb(obs["images"]["wrist"]), joints, self.target["xy"], perception._robot_mask())
         self._say(f"pocket: close-up {None if m is None else {k: (round(v, 4) if isinstance(v, float) else v) for k, v in m.items()}}")
         if m is None or m["iou"] < 0.5:     # fall back on the survey estimate (rough yaw, M30)
