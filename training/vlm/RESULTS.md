@@ -14,7 +14,42 @@ washer before the bolt that goes through it). `refine` keeps Qwen's parts and se
 pocket from the goal-image evidence, or else from the measured size. Qwen-8B picks the right parts but says "M24"
 for most of them.
 
-## Accuracy (exact goals: the right true parts to the right seats, in order for ordered tasks)
+## v2 (current): vetoes + 198 scenes + 32B comparison
+
+The scene set now has 198 scenes. The new ones are 6 seeds each of h16_washer_over_bore, h16_swap_bolt,
+h17_bolt_through_washer, h17_swap_bolt_ev, h18_washer_on_standing_bolt and eval/swap_pack h_swap_nut. They are in
+the shared copy at runs/vlm-scenes-v1.
+
+`choose()` now works in this order:
+
+1. `sanitize()`. A part that the detector is sure is another kind, or that the rule plan moves as another kind,
+   keeps the rule plan's goal. This fixes h07 s1, where Qwen called the bolt a nut. No goal is kept for a kind
+   that the instruction negates (`planner.negated_kinds`).
+2. `refine()`. The exact seat is taken from the goal image, and the measured-size seat comes first when it fills.
+3. If the Qwen plan equals the rule plan, the rule plan is kept, so planner v2's own re-planning and retries stay
+   in charge.
+
+| model, mode | all (198) | hidden (126) | extra (72) | hidden regressions | latency median / p90 / max | load |
+|---|---|---|---|---|---|---|
+| rule planner (main 12fd4c5) | 138 | 105 | 33 | - | - | - |
+| **8B, fallback+refine (shipped default)** | **152** | **109** | 43 | **0** (+14 gains) | 2.2 / 3.6 / 4.9 s (L40S) | 12 s |
+| 8B, empty+refine | 141 | 106 | 35 | 0 (+3) | | |
+| 8B, superset+refine | 155 | 105 | 50 | 5 | | |
+| 32B, fallback+refine | 146 | 106 | 40 | 1 (h06 s1) (+9) | 4.4 / 7.0 / 11.9 s (A100-80GB) | 47 s |
+| 32B, empty+refine | 140 | 105 | 35 | 0 (+2) | | |
+
+With this prompt, Qwen3-VL-32B is no better than the 8B. It is worse on washer onto a standing bolt (1/12 vs 7/12),
+it is 2x slower (max 11.9 s, above the ~10 s target), and its weights are 4x larger (about 66 GB). Keep the 8B. The
+full tables are in `results/v2_table_8b.md` and `results/v2_table_32b.md`, and the replies are in
+`results/v2_replies_*.json`.
+
+To evaluate another size:
+
+    QWEN_MODEL=Qwen/Qwen3-VL-32B-Instruct QWEN_GPU=A100-80GB uvx modal run --detach training/vlm/modal_qwen.py::remote --run-name v2
+
+Modal cost for the whole VLM work to date: $2.32 (rc-vlm-planner-eval $1.86, rc-vlm-smoke $0.46).
+
+## v1 accuracy (162 scenes, before the vetoes; exact goals: the right true parts to the right seats, in order for ordered tasks)
 
 There are 162 labelled step-0 scenes: 27 task packs with 6 seeds each (0-5) on the eval profile. They cover the
 15 `eval/hidden_suite` packs plus 12 new hidden-style packs in `training/vlm/packs` (x01-x12): washer over a bore,
@@ -115,7 +150,7 @@ one command:
 
     /tmp/rcv/bin/python training/vlm/eval_planner.py score \
         --scenes "/Users/emilijatashevska/Documents/Reality Check/runs/vlm-scenes-v1" \
-        --run /tmp/vlm-score --replies training/vlm/results/v1_replies.json
+        --run /tmp/vlm-score --replies training/vlm/results/v2_replies_8b.json
 
 The table and per-scene `scores.json` go to `--run`. The per-scene rule plan is in `rule_plan`, the truth in
 `truth`, and the Qwen reply in `reply`.
