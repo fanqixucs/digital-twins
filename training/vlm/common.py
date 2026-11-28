@@ -51,7 +51,12 @@ def clean_dets(s: dict) -> list[dict]:
 
 
 def rule_plan(s: dict, dets: list[dict], ev) -> list[dict]:
-    return planner.plan_goals(s["instruction"].lower(), dets, tuple(s["fixture_fit"]), evidence=ev)
+    """The rule plan; an exception counts as an empty plan (in the policy it ends the episode) and is recorded."""
+    try:
+        return planner.plan_goals(s["instruction"].lower(), dets, tuple(s["fixture_fit"]), evidence=ev)
+    except Exception as exc:  # noqa: BLE001
+        s["rule_error"] = repr(exc)
+        return []
 
 
 def request(s: dict, dets: list[dict], **kw) -> vlm_planner.Request:

@@ -75,7 +75,7 @@ def score(a):
         row = {"name": s["name"], "task": s["task_id"], "group": GROUPS.get(s["task_id"][:3], "?"),
                "instruction": s["instruction"], "detectable": C.score(s, [])["detectable"],
                "secs": rep["secs"] if rep else None, "reply": rep["text"] if rep else None,
-               "truth": C.truth_set(s), "contradicts": V.contradicts(rule, ev)}
+               "truth": C.truth_set(s), "contradicts": V.contradicts(rule, ev), "rule_error": s.get("rule_error")}
         for m in MODES:
             goals, src = V.choose(rule, vlm, ev, m)
             sc = C.score(s, goals)
@@ -114,6 +114,10 @@ def report(rows, meta=None) -> str:
                      f"{sum(not r['vlm_valid'] for r in rows if r['reply'] is not None)}")
     if meta:
         lines.append(f"GPU {meta.get('gpu')}, model load {meta.get('load_s', 0):.0f}s (+ warm-up {meta.get('warm_s', 0):.1f}s)")
+    errs = [r for r in rows if r.get("rule_error")]
+    if errs:
+        lines.append(f"Rule planner raised on {len(errs)} scenes (counted as empty plans): "
+                     + "; ".join(sorted({f"{r['instruction']!r}: {r['rule_error']}" for r in errs})))
     lines.append(f"Scenes where every true goal part was detected: {sum(r['detectable'] for r in rows)}/{len(rows)}")
     return "\n".join(lines) + "\n"
 

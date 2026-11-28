@@ -1,8 +1,11 @@
 """Run Qwen3-VL-8B-Instruct on prepared goal-planner requests on one Modal GPU (weights cached in a Volume).
 
     # 1. requests (prompt + images per scene), made locally by eval_planner.py prepare
-    # 2. replies:
-    uvx modal run training/vlm/modal_qwen.py --run training/vlm/runs/<run>
+    # 2. replies (detached, survives the laptop going offline; results kept in the Volume):
+    uvx modal volume put rc-vlm-weights training/vlm/runs/<run>/requests runs/<run>/requests
+    uvx modal run --detach training/vlm/modal_qwen.py::remote --run-name <run>
+    uvx modal volume get rc-vlm-weights runs/<run>/replies.json training/vlm/runs/<run>/replies.json
+    # (or attached: uvx modal run training/vlm/modal_qwen.py::main --run training/vlm/runs/<run>)
     # 3. scoring: eval_planner.py score --run ...
 
 Reads <run>/requests/<scene>/{prompt.txt, 0.jpg, 1.jpg, ...}; writes <run>/replies.json
@@ -77,6 +80,42 @@ class Qwen:
                         "warm_s": self.warm_s, "gpu": self.gpu})
             print(item["name"], f"{secs:.2f}s", text[:160].replace("\n", " "), flush=True)
         return out
+
+
+    @modal.method()
+    def run_all(self, run_name: str) -> dict:
+        """Every request under /weights/runs/<run_name>/requests (uploaded with `modal volume put`); replies go to
+        /weights/runs/<run_name>/replies.json after every call, so a detached run survives the client and resumes."""
+        import io
+        from PIL import Image
+        root = Path("/weights/runs") / run_name
+        out_p = root / "replies.json"
+        vol.reload()
+        replies = json.loads(out_p.read_text()) if out_p.exists() else {}
+        todo = sorted(d for d in (root / "requests").iterdir() if d.is_dir() and d.name not in replies)
+        print(f"{len(todo)} requests to do, {len(replies)} done", flush=True)
+        for i, d in enumerate(todo):
+            n = len(list(d.glob("*.jpg")))
+            ims = [Image.open(d / f"{k}.jpg").convert("RGB") for k in range(n)]
+            try:
+                text, secs = self.runner.generate(ims, (d / "prompt.txt").read_text())
+            except Exception as exc:  # noqa: BLE001
+                text, secs = f"ERROR {exc!r}", 0.0
+            replies[d.name] = {"name": d.name, "text": text, "secs": secs}
+            print(d.name, f"{secs:.2f}s", text[:120].replace("\n", " "), flush=True)
+            if i % 10 == 9 or i == len(todo) - 1:
+                replies["_meta"] = {"gpu": self.gpu, "load_s": self.load_s, "warm_s": self.warm_s,
+                                    "n": len([k for k in replies if not k.startswith("_")])}
+                out_p.write_text(json.dumps(replies, indent=1))
+                vol.commit()
+        return replies.get("_meta", {})
+
+
+@app.local_entrypoint()
+def remote(run_name: str):
+    """Detached-safe: `modal run --detach training/vlm/modal_qwen.py::remote --run-name v1` after
+    `modal volume put rc-vlm-weights training/vlm/runs/v1/requests runs/v1/requests`."""
+    print(Qwen().run_all.remote(run_name))
 
 
 @app.local_entrypoint()
