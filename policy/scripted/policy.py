@@ -867,6 +867,8 @@ class ScriptedTray(Policy):
                 self._say(f"tray-standing (i14) error {exc!r}")
                 self.queue.clear(); self.skill = None; self.phase = "survey"
             if goals and (goals[0]["seat"] != "tray" or self._stand_tray(goals[0])):
+                goals[0].setdefault("avoid", [d["xy"] for d in dets if d["length"] > 0.04 and d["hole"] <= 0.05
+                                              and math.dist(d["xy"], goals[0]["part"]["xy"]) > 0.05])
                 self._plan_seat(goals[0], obs, joints, [g for g in goals[1:] if g["seat"] != "tray"], dets=dets); return
             if goals:
                 self.todo = ["planned"] * len(goals)
