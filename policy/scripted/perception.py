@@ -186,8 +186,10 @@ def detect_parts(rgb: np.ndarray, joint_pos, fixture_pose=None, plane_dz: float 
     cand = cv2.morphologyEx(cand, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
     n, lab, stats, _ = cv2.connectedComponentsWithStats(cand, 8)
     border = cv2.dilate(excl.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
-    border[:3, :] = border[-3:, :] = True
-    border[:, :3] = border[:, -3:] = True
+    edge = np.zeros_like(border)
+    edge[:3, :] = edge[-3:, :] = True
+    edge[:, :3] = edge[:, -3:] = True
+    border |= edge
     out = []
     for k in range(1, n):
         if stats[k, cv2.CC_STAT_AREA] < 25:
@@ -220,5 +222,6 @@ def detect_parts(rgb: np.ndarray, joint_pos, fixture_pose=None, plane_dz: float 
                     "length": float(proj.max() - proj.min()),
                     "width": float(perp.max() - perp.min()), "hole": hole, "pixels": int(len(xs)),
                     "uv": [float(xs.mean()), float(ys.mean())],
+                    "edge_cut": bool(edge[ys, xs].any()),
                     "cut": bool(border[ys, xs].any())})   # touches the view edge / robot / fixture: may be partly hidden
     return out
