@@ -1157,7 +1157,7 @@ def plan_tray_stand(q0, info: dict, fixture, avoid=()):
     c_, s_ = math.cos(fyaw), math.sin(fyaw)
     # along the tray's long side; front row first (away from the block), then 1.5 cm further in
     spots = [(fx + c_ * lx - s_ * ly, fy + s_ * lx + c_ * ly) for lx in (lx0, lx0 + 0.015) for ly in STAND_LY]
-    clear = b["af"] / math.sqrt(3.0) + 0.035      # from parts already in the tray (a nut placed first, ...)
+    clear = b["af"] / math.sqrt(3.0) + 0.030      # from parts already in the tray (a nut placed first, ...)
     spots = [p for p in spots if all(math.dist(p, a) > clear for a in avoid)] or spots
     d = info["d"]
     below = L - (info.get("at_tip") or STAND_FROM_TIP)              # grasp point above the head bottom
@@ -1231,7 +1231,10 @@ class TrayStandRun(HoleRun):
                 if TRAY_INNER_X0 - 0.01 < lx < -0.02 and abs(ly) < 0.12 and math.dist(d["xy"], self.det["xy"]) > 0.03:
                     self.tray_avoid.append(tuple(d["xy"]))
             # the policy's own tray slots for the parts it placed before (tray centre -+4 cm along the tray)
-            if (getattr(self.p, "n_goals", None) or 1) > 1:
+            placed = getattr(self.p, "tray_placed", None)
+            if placed:
+                self.tray_avoid += [tuple(xy) for xy in placed]
+            elif (getattr(self.p, "n_goals", None) or 1) > 1:
                 tx, ty = tray_xy(self.p.fixture)
                 for k in range(getattr(self.p, "placed", 0) or 0):
                     dy = -0.04 if k % 2 == 0 else 0.04
