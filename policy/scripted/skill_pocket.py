@@ -413,7 +413,7 @@ EDGE_RATIO = 0.78         # footprint short/long side: on edge 0.5-0.71 seen, a 
 # edge reads otherwise (fixture reps 2/4: an M30 on edge read 0.40)
 GRIP_FLAT = {"nut_m24": 0.29, "nut_m30": 0.36, "nut_m36": 0.42}
 GRIP_TOL = 0.015
-MAX_PUTDOWNS = 1
+MAX_PUTDOWNS = 2
 RELOOK_IOU = 0.5          # a close-up hex fit below this: look again (from another wrist heading) before picking
 MAX_RELOOKS = 2
 
@@ -643,17 +643,28 @@ def _check_and_insert(policy, obs, joints) -> None:
         if flat:          # the jaws span a flat nut of another size: trust the gripper over the close-up size
             policy._say(f"pocket: gripper {grip:.2f} = a flat {flat[0]}, not {st.target['kind']}; using {flat[0]}")
             st.target["kind"] = flat[0]
-        elif st.putdowns < MAX_PUTDOWNS:   # held on edge / tilted: put it down, look again (knock it flat if on edge)
+        elif st.putdowns < MAX_PUTDOWNS:   # held on edge: put it down standing, knock it flat, look again
             st.putdowns += 1
-            steps = plan_putdown(policy._last_q(), st.target["kind"])
-            p = geom.gripperframe(policy._last_q())[:3, 3]
-            look = plan_look(steps[-1][0], (p[0], p[1])) if steps is not None else None
+            q_hold = policy._last_q()
+            p = geom.gripperframe(q_hold)[:3, 3]
+            edge = held_edge(grip, tool_yaw(q_hold))
+            kind = edge["kind"] if edge else st.target["kind"]
+            steps = plan_putdown(q_hold, kind)
+            knock, landing = (plan_knock(steps[-1][0], {"xy": [p[0], p[1]], "axis_yaw": edge["axis_yaw"], "kind": kind},
+                                         policy.fixture) if edge and steps is not None else (None, None))
+            where = landing if knock is not None else (p[0], p[1])
+            last = knock[-1][0] if knock is not None else (steps[-1][0] if steps is not None else None)
+            look = plan_look(last, where) if last is not None else None
             policy._say(f"pocket: gripper {grip:.2f} fits no flat nut ({st.target['kind']} would be "
-                        f"{GRIP_FLAT.get(st.target['kind'])}): held on edge? putting it down to look again")
+                        f"{GRIP_FLAT.get(st.target['kind'])}): held on edge {edge}; putting it down"
+                        f"{', knocking it flat' if knock is not None else ''}, looking again")
             if steps is None or look is None:
                 policy.phase = "done"; return
-            _queue(policy, steps); _queue(policy, look + _hold(look, KNOCK_SETTLE))
-            st.target.update(xy=[float(p[0]), float(p[1])], standing=True)
+            _queue(policy, steps)
+            if knock is not None:
+                _queue(policy, knock); st.knocks += 1
+            _queue(policy, look + _hold(look, KNOCK_SETTLE))
+            st.target.update(xy=[float(where[0]), float(where[1])], standing=knock is None)
             st.look_q = look[-1][0]
             policy.skill = _look_and_pick
             return
@@ -727,6 +738,27 @@ def _finish(policy, obs, joints) -> None:
 
 
 SEAT_SKILLS = {"hex_m24": run, "hex_m30": run, "hex_m36": run}
+
+
+def held_width(grip: float) -> float:
+    """Jaw opening (m) from the proprio gripper reading, fitted on lying-nut grasps (36 / 46 / 55 mm -> .29 / .36 / .42)."""
+    return (grip - 0.0437) / 6.84
+
+
+def held_edge(grip: float, finger_yaw: float):
+    """How a nut is held when the reading fits no flat nut: across its two faces (width = a kit nut's thickness; its
+    axis along the finger axis) or across the hex with its axis level (width between across-flats and corners; axis
+    across the fingers). Returns {kind, axis_yaw} or None."""
+    w = held_width(grip)
+    pocket_nuts = [k for k, v in NUTS.items() if v[2]]
+    k = min(pocket_nuts, key=lambda k: abs(NUTS[k][1] - w))
+    if abs(NUTS[k][1] - w) < 0.003:
+        return {"kind": k, "axis_yaw": finger_yaw, "width": w}
+    for k in pocket_nuts:
+        af = NUTS[k][0]
+        if af - 0.002 < w < af / math.cos(math.pi / 6) + 0.003:
+            return {"kind": k, "axis_yaw": finger_yaw + math.pi / 2, "width": w}
+    return None
 
 
 def plan_putdown(q0, kind: str):
