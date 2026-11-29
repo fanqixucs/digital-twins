@@ -33,6 +33,14 @@ PAD_DROP = 0.131          # gripperframe -> bottom of the closed pads (lying was
 GRIP_OVERLAP = 0.013      # how much of the nut's height the pads hold (from its top)
 CARRY_Z = 0.15
 INSERT_DEPTH = 0.004      # nut bottom this far below the pocket top when we let go (inside the 4 mm lead-in)
+NUDGE = True              # before closing on the nut and before letting go: correct the arm's settled offset (xy)
+NUDGE_MIN, NUDGE_MAX = 0.0005, 0.006
+# where a nut held across its flats sits relative to the gripperframe, in its own x / y (y = finger axis): measured
+# from engine truth just before release, h05 s1 / s3: (-1.65, 0.72) / (-1.67, 0.80) mm (x = cross(y, down))
+GRIP_OFFSET = (-0.00166, 0.00076)
+RELEASE_DEEP = True       # instead: hold the nut down the pocket (the pads grip only its top, which stands out of the
+RELEASE_GAP = 0.003       # pocket) and let go with its bottom this far above the floor (judged: height / position cost
+PAD_CLEAR = 0.0025        # up to ~20 pts after a 9-13 mm drop); the pads' lower edge stays this far above the top face
 CLOSE_STEPS, OPEN_STEPS, SETTLE = 12, 6, 3   # was 16/10/6 (before the S4 motion speed-up); Q unchanged, ~9% fewer steps
 LOOK_HOLD, LIFT_HOLD = 2, 2   # steps the arm settles at a look pose (before an image) / after the grasp lift (was 6, 3)
 KNOCK_SETTLE = 10             # extra steps before the image after knocking a nut over (it is still rolling)
@@ -196,7 +204,7 @@ def measure_nut(rgb: np.ndarray, joints, xy_guess, robot: np.ndarray | None = No
 
 # ------------------------------------------------------------------ plans (lists of (absolute joint target, gripper))
 def _steps(qs, g):
-    return [(np.asarray(q, float), float(g)) for q in qs]
+    return [(np.asarray(q, float), None if g is None else float(g)) for q in qs]
 
 
 def _hold(steps, n, g=None):
@@ -221,7 +229,7 @@ def grasp_z(kind: str) -> float:
     return TABLE_Z + thick - min(GRIP_OVERLAP, thick - 0.002) + PAD_DROP
 
 
-def plan_pick(q0, nut: dict, flat_offset: float = 0.0):
+def plan_pick(q0, nut: dict, flat_offset: float = 0.0, split: bool = False):
     """Approach above the nut with the fingers across two flats, descend, close, lift a little. Returns (steps, R).
     flat_offset = SIXTY grasps across the next pair of flats instead (a retry)."""
     yaw = nearest_yaw(nut["flat_yaw"], tool_yaw(q0)) + flat_offset
@@ -237,15 +245,51 @@ def plan_pick(q0, nut: dict, flat_offset: float = 0.0):
     if b is None:
         return None, None
     out = _steps(a, 1.0) + _steps(b, 1.0)
-    out += _hold(out, SETTLE) + _hold(out, CLOSE_STEPS, 0.0)
-    c = motion.cart_path(out[-1][0], [x, y, z + 0.03], R)
-    if c is None:
+    out += _hold(out, SETTLE)
+    if split:            # stop open at the grasp pose (the caller corrects the arm's offset, then plan_close_lift)
+        return out, R, (x, y, z)
+    rest = plan_close_lift(out[-1][0], R, (x, y, z))
+    if rest is None:
         return None, None
+    return out + rest, R
+
+
+def plan_close_lift(q, R, pos):
+    out = [(np.asarray(q, float), 1.0)]
+    out = _hold(out, CLOSE_STEPS, 0.0)
+    c = motion.cart_path(out[-1][0], [pos[0], pos[1], pos[2] + 0.03], R)
+    if c is None:
+        return None
     out += _steps(c, 0.0)
-    return out + _hold(out, LIFT_HOLD), R
+    return out + _hold(out, LIFT_HOLD)
 
 
-def plan_insert(q0, fixture, kind: str, seat: str | None = None, slow: float = 0.004, xy=None, wiggle: float = 0.0):
+def plan_open_retreat(q, R, pos):
+    """Let go and lift away."""
+    out = _hold([(np.asarray(q, float), 0.0)], OPEN_STEPS, 1.0)
+    r = motion.cart_path(out[-1][0], [pos[0], pos[1], CARRY_Z], R)
+    if r is not None:
+        out += _steps(r, 1.0)
+    return out
+
+
+def plan_nudge(q_cmd, joints, pos, R, cap: float = NUDGE_MAX):
+    """The arm settles a few mm off its command (gravity, ~3 mm at the low poses): command pos + (pos - actual) in xy
+    so the gripper itself ends at pos. Returns (steps, error m)."""
+    actual = geom.gripperframe(np.asarray(joints, float))[:3, 3]
+    err = np.array([pos[0] - actual[0], pos[1] - actual[1]])
+    n = float(np.linalg.norm(err))
+    if n < NUDGE_MIN or n > cap:
+        return [], n
+    cmd = geom.gripperframe(np.asarray(q_cmd, float))[:3, 3]
+    path = motion.cart_path(q_cmd, [cmd[0] + err[0], cmd[1] + err[1], cmd[2]], R, step=0.002)
+    if path is None:
+        return [], n
+    return _steps(path, None), n
+
+
+def plan_insert(q0, fixture, kind: str, seat: str | None = None, slow: float = 0.004, xy=None, wiggle: float = 0.0,
+                split: bool = False):
     """Carry the held nut over its pocket, square the fingers to a pocket flat normal, lower it into the lead-in,
     let go, retreat. Returns steps or None."""
     seat = seat or NUTS[kind][2]
@@ -256,6 +300,8 @@ def plan_insert(q0, fixture, kind: str, seat: str | None = None, slow: float = 0
     ty = tool_yaw(q0)
     yaw = nearest_yaw(flat, ty)
     R = ik.rot_topdown(yaw)
+    off = R[:2, 0] * GRIP_OFFSET[0] + R[:2, 1] * GRIP_OFFSET[1]   # the held nut sits this far off the gripper axis
+    sx, sy = sx - off[0], sy - off[1]
     p = geom.gripperframe(q0)[:3, 3]
     q = np.asarray(q0, float)
     out = []
@@ -269,8 +315,12 @@ def plan_insert(q0, fixture, kind: str, seat: str | None = None, slow: float = 0
     out += _steps(a, 0.0)
     # held nut: bottom = gripperframe - PAD_DROP - (thick - overlap); release with its bottom INSERT_DEPTH into the pocket
     hold_below = PAD_DROP + thick - min(GRIP_OVERLAP, thick - 0.002)
-    z_rel = top_z - INSERT_DEPTH + hold_below
-    z_rel = max(z_rel, top_z + 0.003 + PAD_DROP)          # the pads stay clear of the fixture's top face
+    if RELEASE_DEEP:   # carry the nut down the pocket, let go RELEASE_GAP above the floor: placed, not dropped
+        z_rel = floor_z + RELEASE_GAP + hold_below
+        z_rel = max(z_rel, top_z + PAD_CLEAR + PAD_DROP)  # the pads stay clear of the fixture's top face
+    else:
+        z_rel = top_z - INSERT_DEPTH + hold_below
+        z_rel = max(z_rel, top_z + 0.003 + PAD_DROP)      # the pads stay clear of the fixture's top face
     b = motion.cart_path(out[-1][0], [sx, sy, z_rel + 0.03], R)
     if b is None:
         return None
@@ -287,11 +337,10 @@ def plan_insert(q0, fixture, kind: str, seat: str | None = None, slow: float = 0
             if w is None:
                 break
             out += _steps(w, 0.0) + _hold(_steps(w, 0.0), 2)
-    out += _hold(out, SETTLE) + _hold(out, OPEN_STEPS, 1.0)
-    r = motion.cart_path(out[-1][0], [sx, sy, CARRY_Z], R)
-    if r is not None:
-        out += _steps(r, 1.0)
-    return out
+    out += _hold(out, SETTLE)
+    if split:            # stop holding at the release pose (the caller corrects the arm's offset, then opens)
+        return out, R, (sx, sy, z_rel)
+    return out + plan_open_retreat(out[-1][0], R, (sx, sy, z_rel))
 
 
 # ------------------------------------------------------------------ a nut standing on a side flat: knock it over first
@@ -360,6 +409,11 @@ HELD = (0.12, 0.92)       # proprio gripper after closing: ~0.07 = closed on not
 MAX_ATTEMPTS = 3
 MAX_KNOCKS = 2
 EDGE_RATIO = 0.78         # footprint short/long side: on edge 0.5-0.71 seen, a lying hex >= 0.87 (af / corners)
+# proprio gripper reading when closed across the flats of a lying nut (identical over 68 suite grasps); a nut held on
+# edge reads otherwise (fixture reps 2/4: an M30 on edge read 0.40)
+GRIP_FLAT = {"nut_m24": 0.29, "nut_m30": 0.36, "nut_m36": 0.42}
+GRIP_TOL = 0.015
+MAX_PUTDOWNS = 1
 RELOOK_IOU = 0.5          # a close-up hex fit below this: look again (from another wrist heading) before picking
 MAX_RELOOKS = 2
 
@@ -370,6 +424,8 @@ class _State:
         self.target, self.look_q, self.seat = None, None, None
         self.goal_seat, self.fixed_seat = None, False
         self.relooks = 0
+        self.putdowns = 0
+        self.hold_pose = None
         self.variant = 0                  # goal["attempt"]: 0 normal, 1 other flats, 2+ re-look pocket + slow + wiggle
 
 
@@ -390,9 +446,9 @@ def _rgb(obs) -> np.ndarray:
 
 def _queue(policy, steps) -> None:
     for q, g in steps:
-        policy.queue.append((np.asarray(q, float), float(g)))
-    if steps:
-        policy.gripper = float(steps[-1][1])
+        g = policy.gripper if g is None else float(g)          # None: keep the gripper as it is
+        policy.queue.append((np.asarray(q, float), g))
+        policy.gripper = g
 
 
 def _to_survey(policy, then: str = "survey") -> None:
@@ -487,15 +543,20 @@ def _look_and_pick(policy, obs, joints) -> None:
             m = mh
     lying = m is not None and m["iou"] >= 0.85                 # a clean hex in the close-up: it lies flat
     s = measure_standing(rgb, joints, st.target["xy"], mask) if not lying and st.knocks < MAX_KNOCKS else None
-    if s is not None and st.target["standing"] and s["dims"][0] > EDGE_RATIO * s["dims"][1]:
-        lying = True        # a squarish footprint: it lies flat, the hex fit was just poor (shading) - don't knock
-    edge = False
-    if s is not None and not lying and m is not None and NUTS[s["kind"]][2] == st.goal_seat:
+    if s is not None:
+        # On edge, decided here whatever the survey said (from the whole-table view a nut on edge can look 53 mm
+        # wide: fixture reps 2 and 4 picked one on edge and released it on edge into hex_m30): an elongated footprint
+        # (short/long < EDGE_RATIO; a squarish one lies flat, the hex fit was just poor), confirmed as a kit nut on a
+        # side flat (short side = its thickness, long side between its across-flats and its corners) near the target.
+        # The nut's size need not match the goal pocket (size swaps; a close-up size error).
         short, long = s["dims"]
         af, thick, _ = NUTS[s["kind"]]
-        edge = (abs(short - thick) < 0.005 and af - 0.006 < long < af / math.cos(math.pi / 6) + 0.006
+        edge = (short < EDGE_RATIO * long and abs(short - thick) < 0.005
+                and af - 0.006 < long < af / math.cos(math.pi / 6) + 0.006
                 and math.dist(s["xy"], st.target["xy"]) < 0.03)
-    if not lying and (st.target["standing"] or edge):           # confirm a side-flat nut from the close-up
+    else:
+        edge = st.target["standing"] and not lying and st.knocks < MAX_KNOCKS
+    if edge:                                                    # on edge: knock it flat, then look again
         policy._say(f"pocket: nut on edge {s}; knocking it over")
         if s is None:
             s = {"xy": st.target["xy"], "axis_yaw": st.target["survey"].get("axis_yaw", 0.0) + math.pi / 2}
@@ -541,11 +602,32 @@ def _look_and_pick(policy, obs, joints) -> None:
     elif st.seat and NUTS[m["kind"]][2] != st.seat:
         policy._say(f"pocket: close-up says {m['kind']}, plan said {st.seat}")
     st.target.update(m)
-    steps, _R = plan_pick(policy._last_q(), st.target, flat_offset=SIXTY if st.variant == 1 else 0.0)
+    if NUDGE:
+        steps, R, pos = plan_pick(policy._last_q(), st.target, flat_offset=SIXTY if st.variant == 1 else 0.0, split=True)
+    else:
+        (steps, R), pos = plan_pick(policy._last_q(), st.target, flat_offset=SIXTY if st.variant == 1 else 0.0), None
     if steps is None:
         policy._say("pocket: no pick plan"); policy.phase = "done"; return
     _queue(policy, steps)
     st.attempts += 1
+    if NUDGE:
+        st.hold_pose = (R, pos)
+        policy.skill = _nudge_and_grasp
+    else:
+        policy.skill = _check_and_insert
+
+
+def _nudge_and_grasp(policy, obs, joints) -> None:
+    st = _state(policy)
+    R, pos = st.hold_pose
+    steps, err = plan_nudge(policy._last_q(), joints, pos, R)
+    if steps:
+        _queue(policy, steps); _queue(policy, _hold(steps, SETTLE))
+    rest = plan_close_lift(policy._last_q(), R, pos)
+    policy._say(f"pocket: grasp pose off by {err * 1000:.1f} mm{' (nudged)' if steps else ''}")
+    if rest is None:
+        policy.phase = "done"; return
+    _queue(policy, rest)
     policy.skill = _check_and_insert
 
 
@@ -556,6 +638,25 @@ def _check_and_insert(policy, obs, joints) -> None:
         policy._say(f"pocket: grasp missed (gripper {grip:.2f}); attempt {st.attempts}/{MAX_ATTEMPTS}")
         _to_survey(policy, "survey" if st.attempts < MAX_ATTEMPTS else "done")
         return
+    flat = [k for k, g in GRIP_FLAT.items() if abs(grip - g) <= GRIP_TOL]
+    if st.target["kind"] not in flat:
+        if flat:          # the jaws span a flat nut of another size: trust the gripper over the close-up size
+            policy._say(f"pocket: gripper {grip:.2f} = a flat {flat[0]}, not {st.target['kind']}; using {flat[0]}")
+            st.target["kind"] = flat[0]
+        elif st.putdowns < MAX_PUTDOWNS:   # held on edge / tilted: put it down, look again (knock it flat if on edge)
+            st.putdowns += 1
+            steps = plan_putdown(policy._last_q(), st.target["kind"])
+            p = geom.gripperframe(policy._last_q())[:3, 3]
+            look = plan_look(steps[-1][0], (p[0], p[1])) if steps is not None else None
+            policy._say(f"pocket: gripper {grip:.2f} fits no flat nut ({st.target['kind']} would be "
+                        f"{GRIP_FLAT.get(st.target['kind'])}): held on edge? putting it down to look again")
+            if steps is None or look is None:
+                policy.phase = "done"; return
+            _queue(policy, steps); _queue(policy, look + _hold(look, KNOCK_SETTLE))
+            st.target.update(xy=[float(p[0]), float(p[1])], standing=True)
+            st.look_q = look[-1][0]
+            policy.skill = _look_and_pick
+            return
     st.seat = choose_seat(st.target["kind"], st.goal_seat, st.fixed_seat)
     if any(g["seat"] == st.seat for g in getattr(policy, "done_goals", ())):
         policy._say("pocket: measured seat already used")
@@ -590,12 +691,28 @@ def _look_pocket_and_insert(policy, obs, joints) -> None:
 
 def _insert(policy, st, xy) -> None:
     retry = st.variant >= 2
-    steps = plan_insert(policy._last_q(), policy.fixture, st.target["kind"], st.seat, xy=xy,
-                        slow=0.002 if retry else 0.004, wiggle=0.0015 if retry else 0.0)
+    res = plan_insert(policy._last_q(), policy.fixture, st.target["kind"], st.seat, xy=xy,
+                      slow=0.002 if retry else 0.004, wiggle=0.0015 if retry else 0.0, split=NUDGE)
+    steps = res[0] if NUDGE and res is not None else res
     policy._say(f"pocket: insert into {st.seat}: {None if steps is None else len(steps)} steps")
     if steps is None:
         policy.phase = "done"; return
     _queue(policy, steps)
+    if NUDGE:
+        st.hold_pose = (res[1], res[2])
+        policy.skill = _nudge_and_release
+    else:
+        policy.skill = _finish
+
+
+def _nudge_and_release(policy, obs, joints) -> None:
+    st = _state(policy)
+    R, pos = st.hold_pose
+    steps, err = plan_nudge(policy._last_q(), joints, pos, R)
+    if steps:
+        _queue(policy, steps); _queue(policy, _hold(steps, SETTLE))
+    policy._say(f"pocket: release pose off by {err * 1000:.1f} mm{' (nudged)' if steps else ''}")
+    _queue(policy, plan_open_retreat(policy._last_q(), R, pos))
     policy.skill = _finish
 
 
@@ -612,10 +729,29 @@ def _finish(policy, obs, joints) -> None:
 SEAT_SKILLS = {"hex_m24": run, "hex_m30": run, "hex_m36": run}
 
 
+def plan_putdown(q0, kind: str):
+    """Set a held nut back down where it is (released low enough for any way it can hang in the jaws: its bottom at
+    most a few mm above the table even if held across its corners), open, lift to LOOK_Z."""
+    af, thick, _ = NUTS[kind]
+    corner = 2.0 * af / math.sqrt(3.0)
+    R = geom.gripperframe(q0)[:3, :3]
+    p = geom.gripperframe(q0)[:3, 3]
+    z = grasp_z(kind) + (corner - thick) + 0.004
+    d = motion.cart_path(q0, [p[0], p[1], max(z, p[2] - 0.2)], R)
+    if d is None:
+        return None
+    out = _steps(d, 0.0)
+    out += _hold(out, SETTLE) + _hold(out, OPEN_STEPS, 1.0)
+    u = motion.cart_path(out[-1][0], [p[0], p[1], LOOK_Z], R)
+    if u is None:
+        return None
+    return out + _steps(u, 1.0)
+
+
 # ------------------------------------------------------------------ pocket close-up (corrects the fixture-pose error)
 POCKET_LOOK = True         # seat xy error 3.0 -> 0.8 mm (median); it saves the nut from landing on the lead-in when the
                            # fixture fit is off (rotated fixture, h04 s4), but small corrections did not raise quality
-POCKET_MIN_SHIFT = 0.002   # so only a correction bigger than this replaces the fixture estimate
+POCKET_MIN_SHIFT = 0.0     # any good fit replaces the fixture estimate (was 2 mm while the nut was dropped 9-13 mm)
 POCKET_MAX_SHIFT = 0.008   # a fit further than this from the fixture estimate is not trusted
 POCKET_MAX_COST = 2.5      # mean edge distance (px) of a trusted fit
 
@@ -696,3 +832,11 @@ def measure_pocket(rgb: np.ndarray, joints, xy_guess, flat_yaw: float, seat: str
         yaw = flat_yaw
     return {"xy": [float(x), float(y)], "flat_yaw": float(yaw), "score": float(c),
             "shift": float(math.hypot(x - gx, y - gy))}
+
+
+def pocket_det_seated(d: dict) -> bool:
+    """Review (fallback.seated) for a hex pocket: the part seen at the pocket must be a flat nut showing its bore.
+    A nut on edge (or a bolt) across the pocket shows no bore from above (fixture reps 2/4: an M30 on edge, 10 mm
+    high, was counted filled and never retried)."""
+    return d.get("hole", 0.0) >= 0.03
+

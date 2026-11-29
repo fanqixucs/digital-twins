@@ -1,0 +1,36 @@
+[step 0000] [scripted] vlm planner off (no weights / GPU)
+[step 0000] [scripted] fixture at (0.615, 0.042) yaw -74.9 deg (fit 0.979, 8.9s)
+[step 0000] [scripted] goal seats changed: {'bore_m16': 0.64, 'hex_m30': 0.38}
+[step 0021] [scripted] fallback: named parts [{'kind': 'bolt', 'size': None, 'qual': 'small', 'dest': 'hole'}, {'kind': 'nut', 'size': None, 'qual': None, 'dest': 'pocket'}]
+[step 0021] [scripted] survey: 3 parts, 2 bolt candidates; measuring close up
+[step 0038] [scripted] close-up [0.72, -0.094]: length 0.037 -> 0.050
+[step 0058] [scripted] close-up [0.614, -0.316]: length 0.093 -> 0.094
+[step 0059] [scripted] plan (0/2 placed): bolt M16 @(0.716,-0.090) -> bore_m16; nut M30 @(0.787,-0.209) -> hex_m30
+[step 0059] [scripted] hole skill: bolt 28 mm from the fixture: checking for a leaning bolt (pads closed 6 mm up)
+[step 0131] [scripted] hole skill: holding an upright bolt (gripper 0.156, leaning): laying it down
+[step 0237] [scripted] hole skill: laid bolt found close up at [0.808, -0.221] (len 0.054, head 5 deg)
+[step 0237] [scripted] hole skill: bolt [0.808, -0.221] -> bore_m16; head 5 deg; grasp plan ok
+[step 0312] [scripted] hole skill: gripper 0.073 (~0 mm) after closing: nothing, probes 0
+[step 0312] [scripted] hole skill: no head in the grip; looking again (re-finding the moved bolt here)
+[step 0418] [scripted] hole skill: laid bolt not found near [0.808, -0.221]; surveying again
+[step 0424] [scripted] plan (0/2 placed): nut M30 @(0.783,-0.215) -> hex_m30
+[step 0424] [scripted] pocket: attempt 0: nut at [0.783, -0.215] -> hex_m30; look 30 steps
+[step 0454] [scripted] pocket: close-up {'xy': [0.7859736770152365, -0.20869587030920372], 'flat_yaw': -0.3665, 'kind': 'nut_m30', 'iou': 0.9632}
+[step 0508] [scripted] pocket: holding the nut (gripper 0.36); looking at hex_m30: 37 steps
+[step 0545] [scripted] pocket: hex_m30 close-up {'xy': [0.7094979194337699, -0.010948763101239309], 'flat_yaw': 0.264, 'score': 1.1953, 'shift': 0.0021} -> use
+[step 0545] [scripted] pocket: insert into hex_m30: 59 steps
+[step 0626] [scripted] plan (1/2 placed): (none)
+[step 0626] [scripted] fixture task: 2 parts -> None
+[step 0627] [scripted] check bore_m16: dets near (dist, len, width, hole) []
+[step 0627] [scripted] check hex_m30: dets near (dist, len, width, hole) []
+[step 0627] [scripted] check: goal seats ['bore_m16', 'hex_m30'] filled []; placed 1/2; round 0
+[step 0627] [scripted] check: the planner sees no part left to place; not retrying
+[step 0627] [scripted] fallback: planner goal nut at [0.783, -0.215] -> hex_m30 (try 1)
+[step 0687] [scripted] fallback: grasp missed (gripper 0.07)
+[step 0718] [scripted] fallback: planner goal nut at [0.783, -0.215] -> hex_m30 (try 2)
+[step 0774] [scripted] fallback: grasp missed (gripper 0.07)
+[step 0805] [scripted] fallback: planner goal -> hex_m30: no more tries / no plan; on to the next goal
+[step 0806] [scripted] plan (2/2 placed): (none)
+[step 0807] [scripted] check bore_m16: dets near (dist, len, width, hole) []
+[step 0807] [scripted] check hex_m30: dets near (dist, len, width, hole) []
+[step 0807] [scripted] check: goal seats ['bore_m16', 'hex_m30'] filled []; placed 2/2; round 0

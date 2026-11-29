@@ -1,0 +1,2553 @@
+{
+  "metadata": {
+    "policy_commit": "2f51e4f6287592d864ed6ccd1150ed4f7c81c6d3",
+    "requested_revision": "2f51e4f6287592d864ed6ccd1150ed4f7c81c6d3",
+    "engine": "contestant-pack/engine",
+    "safety": "enforce",
+    "jpeg_quality": 90,
+    "validation_only": false,
+    "reconstruction": "approximate; logged estimates, unknown judged seeds/lighting/clutter",
+    "engine_hash": "e38a1531ba8cc9011122d2c5a7a4a6f782a8cc70541c09d467e38ff7a155af8e",
+    "runner_commit": "b9783ae",
+    "mujoco": "4.0.1",
+    "room": "workshop",
+    "visual_seed": 0,
+    "vlm": "off: no weights / GPU",
+    "host": "macOS, Python 3.11; MUJOCO_GL=cgl"
+  },
+  "episodes": [
+    {
+      "rep": 2,
+      "room": "workshop",
+      "success": false,
+      "score": 9.536747285834263,
+      "steps": 1200,
+      "calls": 95,
+      "act_s": 9.708717245608568,
+      "protective_stop": null,
+      "error": null,
+      "over_act_budget": false,
+      "quality": 0.0,
+      "doneness": 0.975241033361328,
+      "wall_s": 33.169832250103354,
+      "mujoco": "4.0.1",
+      "diagnosis": {
+        "terminal": "1200-step episode exhausted",
+        "terminal_step": 1200,
+        "historical_signature_observed": false,
+        "first_signature": null
+      },
+      "recipe_sha256": "fca5854bad968b2f93bc677cd905440abd24d751af3659381b3eb68833f08b03",
+      "final_truth": {
+        "parts": {
+          "small_bolt": {
+            "position_m": [
+              0.5901918070829181,
+              -0.021773864834037444,
+              0.09079391770382178
+            ],
+            "rotation": [
+              [
+                -0.002891678864467534,
+                0.9923953267980838,
+                0.12305752127631525
+              ],
+              [
+                -0.004718991353921509,
+                -0.12307020771866717,
+                0.9923867467336953
+              ],
+              [
+                0.9999846845396925,
+                0.002288956401969522,
+                0.005038984485337988
+              ]
+            ],
+            "tilt_deg": 0.3171050888557245
+          },
+          "large_bolt": {
+            "position_m": [
+              0.5795931881350372,
+              -0.32100018957927046,
+              0.015505629093103013
+            ],
+            "rotation": [
+              [
+                0.9963680983502665,
+                3.5518191533379043e-06,
+                -0.08515052893114905
+              ],
+              [
+                -4.132909625058899e-06,
+                0.9999999999693597,
+                -6.6479933554152395e-06
+              ],
+              [
+                0.08515052890492772,
+                6.9757679379787045e-06,
+                0.9963680983344188
+              ]
+            ],
+            "tilt_deg": 85.11531907715003
+          },
+          "nut": {
+            "position_m": [
+              0.6401558289004753,
+              -0.11064073015845773,
+              0.12497262626007818
+            ],
+            "rotation": [
+              [
+                0.2068639656545998,
+                -0.11943249344418894,
+                0.9710526140345633
+              ],
+              [
+                -0.8409570568569534,
+                0.4855248786064925,
+                0.2388656961069205
+              ],
+              [
+                -0.4999985282339795,
+                -0.8660262535072807,
+                3.6325947111448542e-09
+              ]
+            ],
+            "tilt_deg": 89.99999979186765
+          }
+        },
+        "goals": [
+          {
+            "part": "small_bolt",
+            "seat": "bore_m16",
+            "met": true,
+            "pose_ok": true,
+            "released": true,
+            "at_rest": true,
+            "wrong_seat": null,
+            "distance_mm": 0.1974833268026026,
+            "measures": [
+              {
+                "label": "bolt_m16x50 tilt",
+                "error": 0.3171050888557245,
+                "tolerance": 10.0,
+                "unit": "deg",
+                "passed": true
+              },
+              {
+                "label": "bolt_m16x50 position",
+                "error": 0.35334317222406686,
+                "tolerance": 3.0,
+                "unit": "mm",
+                "passed": true
+              },
+              {
+                "label": "bolt_m16x50 height",
+                "error": 0.06279506593538653,
+                "tolerance": 3.0,
+                "unit": "mm",
+                "passed": true
+              }
+            ]
+          },
+          {
+            "part": "nut",
+            "seat": "hex_m30",
+            "met": false,
+            "pose_ok": false,
+            "released": true,
+            "at_rest": true,
+            "wrong_seat": null,
+            "distance_mm": 10.330425146497566,
+            "measures": [
+              {
+                "label": "nut_m30 tilt",
+                "error": 89.99999979186765,
+                "tolerance": 10.0,
+                "unit": "deg",
+                "passed": false
+              },
+              {
+                "label": "nut_m30 height",
+                "error": 10.172626260078172,
+                "tolerance": 2.0,
+                "unit": "mm",
+                "passed": false
+              },
+              {
+                "label": "nut_m30 position",
+                "error": 1.7987102824405248,
+                "tolerance": 3.500000000000002,
+                "unit": "mm",
+                "passed": true
+              },
+              {
+                "label": "nut_m30 flat alignment",
+                "error": 1.9196026263284778,
+                "tolerance": 14.772280803611537,
+                "unit": "deg",
+                "passed": true
+              }
+            ]
+          }
+        ],
+        "violations": [],
+        "fixture": {
+          "x": 0.589,
+          "y": -0.014,
+          "yaw_deg": -108.1
+        },
+        "safety_peaks": {
+          "tcp_force_n": 9.925363209702628,
+          "momentum_kg_m_s": 5.746705537193504,
+          "power_w": 23.68525915641219
+        },
+        "protective_stop": null
+      },
+      "selected_steps": [
+        {
+          "step": 80,
+          "parts": {
+            "small_bolt": {
+              "position_m": [
+                0.6190232526721658,
+                -0.45993186377664086,
+                0.010286590484740362
+              ],
+              "tilt_deg": 85.44202069447226
+            },
+            "nut": {
+              "position_m": [
+                0.7999999963769691,
+                -0.2269999254793277,
+                0.02293872549774051
+              ],
+              "tilt_deg": 89.99999953528068
+            }
+          },
+          "goals": [
+            {
+              "part": "small_bolt",
+              "seat": "bore_m16",
+              "met": false,
+              "pose_ok": false,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            },
+            {
+              "part": "nut",
+              "seat": "hex_m30",
+              "met": false,
+              "pose_ok": false,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            }
+          ]
+        },
+        {
+          "step": 604,
+          "parts": {
+            "small_bolt": {
+              "position_m": [
+                0.5901935142073275,
+                -0.02177042935035865,
+                0.09079518835824986
+              ],
+              "tilt_deg": 0.32355055188593007
+            },
+            "nut": {
+              "position_m": [
+                0.7999999963374334,
+                -0.22699992686276987,
+                0.0229387254977405
+              ],
+              "tilt_deg": 89.99999953527838
+            }
+          },
+          "goals": [
+            {
+              "part": "small_bolt",
+              "seat": "bore_m16",
+              "met": true,
+              "pose_ok": true,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            },
+            {
+              "part": "nut",
+              "seat": "hex_m30",
+              "met": false,
+              "pose_ok": false,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            }
+          ]
+        },
+        {
+          "step": 623,
+          "parts": {
+            "small_bolt": {
+              "position_m": [
+                0.5901934592642036,
+                -0.021770539914018304,
+                0.0907951487965754
+              ],
+              "tilt_deg": 0.3233430869948663
+            },
+            "nut": {
+              "position_m": [
+                0.7999999963359996,
+                -0.2269999269129354,
+                0.022938725497740477
+              ],
+              "tilt_deg": 89.99999953527934
+            }
+          },
+          "goals": [
+            {
+              "part": "small_bolt",
+              "seat": "bore_m16",
+              "met": true,
+              "pose_ok": true,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            },
+            {
+              "part": "nut",
+              "seat": "hex_m30",
+              "met": false,
+              "pose_ok": false,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            }
+          ]
+        },
+        {
+          "step": 754,
+          "parts": {
+            "small_bolt": {
+              "position_m": [
+                0.5901930813850034,
+                -0.02177130034218046,
+                0.09079487435288786
+              ],
+              "tilt_deg": 0.32191625293479703
+            },
+            "nut": {
+              "position_m": [
+                0.6400722331322223,
+                -0.11047417862337906,
+                0.12466338052713731
+              ],
+              "tilt_deg": 89.84302298923929
+            }
+          },
+          "goals": [
+            {
+              "part": "small_bolt",
+              "seat": "bore_m16",
+              "met": true,
+              "pose_ok": true,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            },
+            {
+              "part": "nut",
+              "seat": "hex_m30",
+              "met": false,
+              "pose_ok": false,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            }
+          ]
+        },
+        {
+          "step": 769,
+          "parts": {
+            "small_bolt": {
+              "position_m": [
+                0.5901930382208693,
+                -0.02177138720507239,
+                0.09079484274065278
+              ],
+              "tilt_deg": 0.3217532735058901
+            },
+            "nut": {
+              "position_m": [
+                0.6401558288210146,
+                -0.11064072981931003,
+                0.12497262626007816
+              ],
+              "tilt_deg": 89.99999979223375
+            }
+          },
+          "goals": [
+            {
+              "part": "small_bolt",
+              "seat": "bore_m16",
+              "met": true,
+              "pose_ok": true,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            },
+            {
+              "part": "nut",
+              "seat": "hex_m30",
+              "met": false,
+              "pose_ok": false,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            }
+          ]
+        },
+        {
+          "step": 839,
+          "parts": {
+            "small_bolt": {
+              "position_m": [
+                0.590192837071428,
+                -0.021771791998644208,
+                0.09079469470390901
+              ],
+              "tilt_deg": 0.32099378285538477
+            },
+            "nut": {
+              "position_m": [
+                0.6401558288384913,
+                -0.11064072987327106,
+                0.12497262626007812
+              ],
+              "tilt_deg": 89.99999979264646
+            }
+          },
+          "goals": [
+            {
+              "part": "small_bolt",
+              "seat": "bore_m16",
+              "met": true,
+              "pose_ok": true,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            },
+            {
+              "part": "nut",
+              "seat": "hex_m30",
+              "met": false,
+              "pose_ok": false,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            }
+          ]
+        },
+        {
+          "step": 863,
+          "parts": {
+            "small_bolt": {
+              "position_m": [
+                0.5901927682131338,
+                -0.021771930570443482,
+                0.09079464375400591
+              ],
+              "tilt_deg": 0.32073379511514866
+            },
+            "nut": {
+              "position_m": [
+                0.6401558288474042,
+                -0.11064072989104484,
+                0.12497262626007809
+              ],
+              "tilt_deg": 89.9999997921074
+            }
+          },
+          "goals": [
+            {
+              "part": "small_bolt",
+              "seat": "bore_m16",
+              "met": true,
+              "pose_ok": true,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            },
+            {
+              "part": "nut",
+              "seat": "hex_m30",
+              "met": false,
+              "pose_ok": false,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            }
+          ]
+        },
+        {
+          "step": 1200,
+          "parts": {
+            "small_bolt": {
+              "position_m": [
+                0.5901918070829181,
+                -0.021773864834037444,
+                0.09079391770382178
+              ],
+              "tilt_deg": 0.3171050888557245
+            },
+            "nut": {
+              "position_m": [
+                0.6401558289004753,
+                -0.11064073015845773,
+                0.12497262626007818
+              ],
+              "tilt_deg": 89.99999979186765
+            }
+          },
+          "goals": [
+            {
+              "part": "small_bolt",
+              "seat": "bore_m16",
+              "met": true,
+              "pose_ok": true,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            },
+            {
+              "part": "nut",
+              "seat": "hex_m30",
+              "met": false,
+              "pose_ok": false,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            }
+          ]
+        }
+      ],
+      "first_goal_met_steps": {
+        "small_bolt": 386
+      },
+      "selected_decisions": [
+        {
+          "step": 80,
+          "before": {
+            "phase": "survey",
+            "placed": 0,
+            "n_goals": null,
+            "done_goals": [],
+            "goal": null,
+            "attempts": 0
+          },
+          "after": {
+            "phase": "skill",
+            "placed": 0,
+            "n_goals": 2,
+            "done_goals": [],
+            "goal": {
+              "seat": "bore_m16",
+              "kind": "bolt",
+              "seat_from": "evidence",
+              "size": 16,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.6224517361899182,
+                  -0.4618709907932979
+                ],
+                "length": 0.06612766439516493,
+                "width": 0.02544315963768196,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          }
+        },
+        {
+          "step": 604,
+          "before": {
+            "phase": "survey",
+            "placed": 1,
+            "n_goals": 2,
+            "done_goals": [],
+            "goal": {
+              "seat": "bore_m16",
+              "kind": "bolt",
+              "seat_from": "evidence",
+              "size": 16,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.6224517361899182,
+                  -0.4618709907932979
+                ],
+                "length": 0.06612766439516493,
+                "width": 0.02544315963768196,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          },
+          "after": {
+            "phase": "skill",
+            "placed": 1,
+            "n_goals": 2,
+            "done_goals": [
+              {
+                "kind": "bolt",
+                "seat": "bore_m16"
+              }
+            ],
+            "goal": {
+              "seat": "hex_m30",
+              "kind": "nut",
+              "seat_from": "evidence",
+              "size": 30,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7932856141506343,
+                  -0.23155718063466568
+                ],
+                "length": 0.054351331209151574,
+                "width": 0.05339214782955212,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          }
+        },
+        {
+          "step": 623,
+          "before": {
+            "phase": "skill",
+            "placed": 1,
+            "n_goals": 2,
+            "done_goals": [
+              {
+                "kind": "bolt",
+                "seat": "bore_m16"
+              }
+            ],
+            "goal": {
+              "seat": "hex_m30",
+              "kind": "nut",
+              "seat_from": "evidence",
+              "size": 30,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7932856141506343,
+                  -0.23155718063466568
+                ],
+                "length": 0.054351331209151574,
+                "width": 0.05339214782955212,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          },
+          "after": {
+            "phase": "skill",
+            "placed": 1,
+            "n_goals": 2,
+            "done_goals": [
+              {
+                "kind": "bolt",
+                "seat": "bore_m16"
+              }
+            ],
+            "goal": {
+              "seat": "hex_m30",
+              "kind": "nut",
+              "seat_from": "evidence",
+              "size": 30,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7932856141506343,
+                  -0.23155718063466568
+                ],
+                "length": 0.054351331209151574,
+                "width": 0.05339214782955212,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          }
+        },
+        {
+          "step": 769,
+          "before": {
+            "phase": "skill",
+            "placed": 1,
+            "n_goals": 2,
+            "done_goals": [
+              {
+                "kind": "bolt",
+                "seat": "bore_m16"
+              }
+            ],
+            "goal": {
+              "seat": "hex_m30",
+              "kind": "nut",
+              "seat_from": "evidence",
+              "size": 30,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7932856141506343,
+                  -0.23155718063466568
+                ],
+                "length": 0.054351331209151574,
+                "width": 0.05339214782955212,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          },
+          "after": {
+            "phase": "survey",
+            "placed": 2,
+            "n_goals": 2,
+            "done_goals": [
+              {
+                "kind": "bolt",
+                "seat": "bore_m16"
+              }
+            ],
+            "goal": {
+              "seat": "hex_m30",
+              "kind": "nut",
+              "seat_from": "evidence",
+              "size": 30,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7932856141506343,
+                  -0.23155718063466568
+                ],
+                "length": 0.054351331209151574,
+                "width": 0.05339214782955212,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          }
+        },
+        {
+          "step": 839,
+          "before": {
+            "phase": "survey",
+            "placed": 2,
+            "n_goals": 2,
+            "done_goals": [
+              {
+                "kind": "bolt",
+                "seat": "bore_m16"
+              }
+            ],
+            "goal": {
+              "seat": "hex_m30",
+              "kind": "nut",
+              "seat_from": "evidence",
+              "size": 30,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7932856141506343,
+                  -0.23155718063466568
+                ],
+                "length": 0.054351331209151574,
+                "width": 0.05339214782955212,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          },
+          "after": {
+            "phase": "done",
+            "placed": 2,
+            "n_goals": 2,
+            "done_goals": [
+              {
+                "kind": "bolt",
+                "seat": "bore_m16"
+              },
+              {
+                "kind": "nut",
+                "seat": "hex_m30"
+              }
+            ],
+            "goal": {
+              "seat": "hex_m30",
+              "kind": "nut",
+              "seat_from": "evidence",
+              "size": 30,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7932856141506343,
+                  -0.23155718063466568
+                ],
+                "length": 0.054351331209151574,
+                "width": 0.05339214782955212,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          }
+        },
+        {
+          "step": 863,
+          "before": {
+            "phase": "fb_review",
+            "placed": 2,
+            "n_goals": 2,
+            "done_goals": [
+              {
+                "kind": "bolt",
+                "seat": "bore_m16"
+              },
+              {
+                "kind": "nut",
+                "seat": "hex_m30"
+              }
+            ],
+            "goal": {
+              "seat": "hex_m30",
+              "kind": "nut",
+              "seat_from": "evidence",
+              "size": 30,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7932856141506343,
+                  -0.23155718063466568
+                ],
+                "length": 0.054351331209151574,
+                "width": 0.05339214782955212,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          },
+          "after": {
+            "phase": "done",
+            "placed": 2,
+            "n_goals": 2,
+            "done_goals": [
+              {
+                "kind": "bolt",
+                "seat": "bore_m16"
+              },
+              {
+                "kind": "nut",
+                "seat": "hex_m30"
+              }
+            ],
+            "goal": {
+              "seat": "hex_m30",
+              "kind": "nut",
+              "seat_from": "evidence",
+              "size": 30,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7932856141506343,
+                  -0.23155718063466568
+                ],
+                "length": 0.054351331209151574,
+                "width": 0.05339214782955212,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          }
+        }
+      ]
+    },
+    {
+      "rep": 3,
+      "room": "workshop",
+      "success": false,
+      "score": 7.5,
+      "steps": 1200,
+      "calls": 90,
+      "act_s": 10.390500370413065,
+      "protective_stop": null,
+      "error": null,
+      "over_act_budget": false,
+      "quality": 0.0,
+      "doneness": 0.5,
+      "wall_s": 31.67470783321187,
+      "mujoco": "4.0.1",
+      "diagnosis": {
+        "terminal": "1200-step episode exhausted",
+        "terminal_step": 1200,
+        "historical_signature_observed": true,
+        "first_signature": {
+          "type": "log",
+          "step": 418,
+          "text": "[scripted] hole skill: laid bolt not found near [0.808, -0.221]; surveying again"
+        }
+      },
+      "recipe_sha256": "2d43168b215a347d8cb618995f3b589f8ae949ff29561c49200d4e280badcbec",
+      "final_truth": {
+        "parts": {
+          "small_bolt": {
+            "position_m": [
+              0.7730804152449479,
+              -0.10194393920500157,
+              0.010286590737132454
+            ],
+            "rotation": [
+              [
+                0.7070893725082045,
+                -0.7048743530355718,
+                0.0563628043893943
+              ],
+              [
+                -0.7026446378123284,
+                -0.7093321833620003,
+                -0.056021126376382596
+              ],
+              [
+                0.0794678063088111,
+                8.920820406127516e-06,
+                -0.9968374329251904
+              ]
+            ],
+            "tilt_deg": 85.4420241094104
+          },
+          "large_bolt": {
+            "position_m": [
+              0.6075931881563191,
+              -0.3100001896847339,
+              0.015505629093103022
+            ],
+            "rotation": [
+              [
+                0.9963680983503229,
+                3.538175468875377e-06,
+                -0.0851505289310586
+              ],
+              [
+                -4.119315817747634e-06,
+                0.9999999999694081,
+                -6.649158920960781e-06
+              ],
+              [
+                0.08515052890492794,
+                6.975771750422078e-06,
+                0.9963680983344188
+              ]
+            ],
+            "tilt_deg": 85.11531907715002
+          },
+          "nut": {
+            "position_m": [
+              0.7087133318391553,
+              -0.010963170829482193,
+              0.11477269887098301
+            ],
+            "rotation": [
+              [
+                0.7143329953215232,
+                0.6998059529576612,
+                2.0953844486058935e-08
+              ],
+              [
+                -0.6998059529576572,
+                0.7143329953215217,
+                -8.833445053645936e-08
+              ],
+              [
+                -7.678499683188618e-08,
+                4.843658753309692e-08,
+                0.9999999999999958
+              ]
+            ],
+            "tilt_deg": 5.263014220319208e-06
+          }
+        },
+        "goals": [
+          {
+            "part": "small_bolt",
+            "seat": "bore_m16",
+            "met": false,
+            "pose_ok": false,
+            "released": true,
+            "at_rest": true,
+            "wrong_seat": null,
+            "distance_mm": 222.4378986094007,
+            "measures": [
+              {
+                "label": "bolt_m16x50 tilt",
+                "error": 85.4420241094104,
+                "tolerance": 10.0,
+                "unit": "deg",
+                "passed": false
+              },
+              {
+                "label": "bolt_m16x50 position",
+                "error": 227.2431509806793,
+                "tolerance": 3.0,
+                "unit": "mm",
+                "passed": false
+              },
+              {
+                "label": "bolt_m16x50 height",
+                "error": 98.98045959724234,
+                "tolerance": 3.0,
+                "unit": "mm",
+                "passed": false
+              }
+            ]
+          },
+          {
+            "part": "nut",
+            "seat": "hex_m30",
+            "met": true,
+            "pose_ok": true,
+            "released": true,
+            "at_rest": true,
+            "wrong_seat": null,
+            "distance_mm": 1.315757297897968,
+            "measures": [
+              {
+                "label": "nut_m30 tilt",
+                "error": 5.263014220319208e-06,
+                "tolerance": 10.0,
+                "unit": "deg",
+                "passed": true
+              },
+              {
+                "label": "nut_m30 height",
+                "error": 0.027301129016998882,
+                "tolerance": 2.0,
+                "unit": "mm",
+                "passed": true
+              },
+              {
+                "label": "nut_m30 position",
+                "error": 1.3154740268534983,
+                "tolerance": 3.500000000000002,
+                "unit": "mm",
+                "passed": true
+              },
+              {
+                "label": "nut_m30 flat alignment",
+                "error": 0.2885623478683168,
+                "tolerance": 14.772280803611537,
+                "unit": "deg",
+                "passed": true
+              }
+            ]
+          }
+        ],
+        "violations": [],
+        "fixture": {
+          "x": 0.613,
+          "y": 0.042,
+          "yaw_deg": -74.7
+        },
+        "safety_peaks": {
+          "tcp_force_n": 30.981317560732002,
+          "momentum_kg_m_s": 5.746705537193504,
+          "power_w": 24.34797451513355
+        },
+        "protective_stop": null
+      },
+      "selected_steps": [
+        {
+          "step": 131,
+          "parts": {
+            "small_bolt": {
+              "position_m": [
+                0.716768191341143,
+                -0.09137321592682814,
+                0.03206382215876236
+              ],
+              "tilt_deg": 144.4441647922156
+            },
+            "nut": {
+              "position_m": [
+                0.7899998452146726,
+                -0.20299978103155922,
+                0.012738798108632456
+              ],
+              "tilt_deg": 1.129436371961277e-05
+            }
+          },
+          "goals": [
+            {
+              "part": "small_bolt",
+              "seat": "bore_m16",
+              "met": false,
+              "pose_ok": false,
+              "released": false,
+              "at_rest": true,
+              "wrong_seat": null
+            },
+            {
+              "part": "nut",
+              "seat": "hex_m30",
+              "met": false,
+              "pose_ok": false,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            }
+          ]
+        },
+        {
+          "step": 201,
+          "parts": {
+            "small_bolt": {
+              "position_m": [
+                0.7702204517069384,
+                -0.11289321856724255,
+                0.05438984373736571
+              ],
+              "tilt_deg": 114.08366514318699
+            },
+            "nut": {
+              "position_m": [
+                0.7899998452874784,
+                -0.20299978113448655,
+                0.012738798108632463
+              ],
+              "tilt_deg": 1.1229639039294082e-05
+            }
+          },
+          "goals": [
+            {
+              "part": "small_bolt",
+              "seat": "bore_m16",
+              "met": false,
+              "pose_ok": false,
+              "released": true,
+              "at_rest": false,
+              "wrong_seat": null
+            },
+            {
+              "part": "nut",
+              "seat": "hex_m30",
+              "met": false,
+              "pose_ok": false,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            }
+          ]
+        },
+        {
+          "step": 237,
+          "parts": {
+            "small_bolt": {
+              "position_m": [
+                0.769877418201891,
+                -0.10539941902543982,
+                0.011279937740782356
+              ],
+              "tilt_deg": 83.48018078826422
+            },
+            "nut": {
+              "position_m": [
+                0.7899998453248372,
+                -0.20299978118729783,
+                0.012738798108632416
+              ],
+              "tilt_deg": 1.2164402004367092e-05
+            }
+          },
+          "goals": [
+            {
+              "part": "small_bolt",
+              "seat": "bore_m16",
+              "met": false,
+              "pose_ok": false,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            },
+            {
+              "part": "nut",
+              "seat": "hex_m30",
+              "met": false,
+              "pose_ok": false,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            }
+          ]
+        },
+        {
+          "step": 312,
+          "parts": {
+            "small_bolt": {
+              "position_m": [
+                0.7730263401014755,
+                -0.10275857272106713,
+                0.0105692316668906
+              ],
+              "tilt_deg": 84.88144375768108
+            },
+            "nut": {
+              "position_m": [
+                0.7860994276412514,
+                -0.20834708435147814,
+                0.01273879808698508
+              ],
+              "tilt_deg": 1.1581149199548762e-05
+            }
+          },
+          "goals": [
+            {
+              "part": "small_bolt",
+              "seat": "bore_m16",
+              "met": false,
+              "pose_ok": false,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            },
+            {
+              "part": "nut",
+              "seat": "hex_m30",
+              "met": false,
+              "pose_ok": false,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            }
+          ]
+        },
+        {
+          "step": 418,
+          "parts": {
+            "small_bolt": {
+              "position_m": [
+                0.7734807968164965,
+                -0.10234188250135258,
+                0.010286590737132452
+              ],
+              "tilt_deg": 85.44202410941011
+            },
+            "nut": {
+              "position_m": [
+                0.7860994277685479,
+                -0.20834708446616437,
+                0.012738798108632468
+              ],
+              "tilt_deg": 1.1131846416284069e-05
+            }
+          },
+          "goals": [
+            {
+              "part": "small_bolt",
+              "seat": "bore_m16",
+              "met": false,
+              "pose_ok": false,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            },
+            {
+              "part": "nut",
+              "seat": "hex_m30",
+              "met": false,
+              "pose_ok": false,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            }
+          ]
+        },
+        {
+          "step": 589,
+          "parts": {
+            "small_bolt": {
+              "position_m": [
+                0.7733932454247122,
+                -0.10225486413254561,
+                0.010286590737132461
+              ],
+              "tilt_deg": 85.44202410941026
+            },
+            "nut": {
+              "position_m": [
+                0.7087460169520435,
+                -0.011001781999364598,
+                0.11424349443903453
+              ],
+              "tilt_deg": 0.3601162987817685
+            }
+          },
+          "goals": [
+            {
+              "part": "small_bolt",
+              "seat": "bore_m16",
+              "met": false,
+              "pose_ok": false,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            },
+            {
+              "part": "nut",
+              "seat": "hex_m30",
+              "met": true,
+              "pose_ok": true,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            }
+          ]
+        },
+        {
+          "step": 627,
+          "parts": {
+            "small_bolt": {
+              "position_m": [
+                0.7733737895542125,
+                -0.10223552672294789,
+                0.010286590737132473
+              ],
+              "tilt_deg": 85.44202410941057
+            },
+            "nut": {
+              "position_m": [
+                0.7087133317675979,
+                -0.01096317052718608,
+                0.11477269887098306
+              ],
+              "tilt_deg": 5.263014220319208e-06
+            }
+          },
+          "goals": [
+            {
+              "part": "small_bolt",
+              "seat": "bore_m16",
+              "met": false,
+              "pose_ok": false,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            },
+            {
+              "part": "nut",
+              "seat": "hex_m30",
+              "met": true,
+              "pose_ok": true,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            }
+          ]
+        },
+        {
+          "step": 1200,
+          "parts": {
+            "small_bolt": {
+              "position_m": [
+                0.7730804152449479,
+                -0.10194393920500157,
+                0.010286590737132454
+              ],
+              "tilt_deg": 85.4420241094104
+            },
+            "nut": {
+              "position_m": [
+                0.7087133318391553,
+                -0.010963170829482193,
+                0.11477269887098301
+              ],
+              "tilt_deg": 5.263014220319208e-06
+            }
+          },
+          "goals": [
+            {
+              "part": "small_bolt",
+              "seat": "bore_m16",
+              "met": false,
+              "pose_ok": false,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            },
+            {
+              "part": "nut",
+              "seat": "hex_m30",
+              "met": true,
+              "pose_ok": true,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            }
+          ]
+        }
+      ],
+      "first_goal_met_steps": {
+        "nut": 589
+      },
+      "selected_decisions": [
+        {
+          "step": 131,
+          "before": {
+            "phase": "skill",
+            "placed": 0,
+            "n_goals": 2,
+            "done_goals": [],
+            "goal": {
+              "seat": "bore_m16",
+              "kind": "bolt",
+              "seat_from": "evidence",
+              "size": 16,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7158445296822695,
+                  -0.08967150377263222
+                ],
+                "length": 0.049865001945567734,
+                "width": 0.0246729458501824,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          },
+          "after": {
+            "phase": "skill",
+            "placed": 0,
+            "n_goals": 2,
+            "done_goals": [],
+            "goal": {
+              "seat": "bore_m16",
+              "kind": "bolt",
+              "seat_from": "evidence",
+              "size": 16,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7158445296822695,
+                  -0.08967150377263222
+                ],
+                "length": 0.049865001945567734,
+                "width": 0.0246729458501824,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          }
+        },
+        {
+          "step": 237,
+          "before": {
+            "phase": "skill",
+            "placed": 0,
+            "n_goals": 2,
+            "done_goals": [],
+            "goal": {
+              "seat": "bore_m16",
+              "kind": "bolt",
+              "seat_from": "evidence",
+              "size": 16,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7158445296822695,
+                  -0.08967150377263222
+                ],
+                "length": 0.049865001945567734,
+                "width": 0.0246729458501824,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          },
+          "after": {
+            "phase": "skill",
+            "placed": 0,
+            "n_goals": 2,
+            "done_goals": [],
+            "goal": {
+              "seat": "bore_m16",
+              "kind": "bolt",
+              "seat_from": "evidence",
+              "size": 16,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7158445296822695,
+                  -0.08967150377263222
+                ],
+                "length": 0.049865001945567734,
+                "width": 0.0246729458501824,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          }
+        },
+        {
+          "step": 312,
+          "before": {
+            "phase": "skill",
+            "placed": 0,
+            "n_goals": 2,
+            "done_goals": [],
+            "goal": {
+              "seat": "bore_m16",
+              "kind": "bolt",
+              "seat_from": "evidence",
+              "size": 16,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7158445296822695,
+                  -0.08967150377263222
+                ],
+                "length": 0.049865001945567734,
+                "width": 0.0246729458501824,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          },
+          "after": {
+            "phase": "skill",
+            "placed": 0,
+            "n_goals": 2,
+            "done_goals": [],
+            "goal": {
+              "seat": "bore_m16",
+              "kind": "bolt",
+              "seat_from": "evidence",
+              "size": 16,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7158445296822695,
+                  -0.08967150377263222
+                ],
+                "length": 0.049865001945567734,
+                "width": 0.0246729458501824,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          }
+        },
+        {
+          "step": 418,
+          "before": {
+            "phase": "skill",
+            "placed": 0,
+            "n_goals": 2,
+            "done_goals": [],
+            "goal": {
+              "seat": "bore_m16",
+              "kind": "bolt",
+              "seat_from": "evidence",
+              "size": 16,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7158445296822695,
+                  -0.08967150377263222
+                ],
+                "length": 0.049865001945567734,
+                "width": 0.0246729458501824,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          },
+          "after": {
+            "phase": "survey",
+            "placed": 0,
+            "n_goals": 2,
+            "done_goals": [],
+            "goal": {
+              "seat": "bore_m16",
+              "kind": "bolt",
+              "seat_from": "evidence",
+              "size": 16,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7158445296822695,
+                  -0.08967150377263222
+                ],
+                "length": 0.049865001945567734,
+                "width": 0.0246729458501824,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          }
+        },
+        {
+          "step": 627,
+          "before": {
+            "phase": "done",
+            "placed": 1,
+            "n_goals": 2,
+            "done_goals": [
+              {
+                "kind": "nut",
+                "seat": "hex_m30"
+              }
+            ],
+            "goal": {
+              "seat": "hex_m30",
+              "kind": "nut",
+              "seat_from": "evidence",
+              "size": 30,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7830508905337341,
+                  -0.2151840521331082
+                ],
+                "length": 0.049768819064288414,
+                "width": 0.05007004293227403,
+                "hole": 0.2334047109207709
+              }
+            },
+            "attempts": 0
+          },
+          "after": {
+            "phase": "fb_check",
+            "placed": 1,
+            "n_goals": 2,
+            "done_goals": [
+              {
+                "kind": "nut",
+                "seat": "hex_m30"
+              }
+            ],
+            "goal": {
+              "seat": "hex_m30",
+              "kind": "nut",
+              "seat_from": "evidence",
+              "size": 30,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7830508905337341,
+                  -0.2151840521331082
+                ],
+                "length": 0.049768819064288414,
+                "width": 0.05007004293227403,
+                "hole": 0.2334047109207709
+              }
+            },
+            "attempts": 0
+          }
+        }
+      ]
+    },
+    {
+      "rep": 4,
+      "room": "workshop",
+      "success": false,
+      "score": 9.514665538790691,
+      "steps": 1200,
+      "calls": 93,
+      "act_s": 9.85537179140374,
+      "protective_stop": null,
+      "error": null,
+      "over_act_budget": false,
+      "quality": 0.0,
+      "doneness": 0.970088625717828,
+      "wall_s": 30.272579041775316,
+      "mujoco": "4.0.1",
+      "diagnosis": {
+        "terminal": "1200-step episode exhausted",
+        "terminal_step": 1200,
+        "historical_signature_observed": true,
+        "first_signature": {
+          "type": "log",
+          "step": 647,
+          "text": "[scripted] pocket: close-up {'xy': [0.8017279596955121, -0.20984876052386872], 'flat_yaw': -0.1745, 'kind': 'nut_m24', 'iou': 0.7206}"
+        }
+      },
+      "recipe_sha256": "dbb220cf89d46e4b2323c1c9a5a9a8d540c30e23c720a11a0bb81f2f94a9bf45",
+      "final_truth": {
+        "parts": {
+          "small_bolt": {
+            "position_m": [
+              0.6192458998979053,
+              -0.019903672052680624,
+              0.0908080552592377
+            ],
+            "rotation": [
+              [
+                0.00876065136939927,
+                0.9839442227431303,
+                -0.17826109367441356
+              ],
+              [
+                -0.008054861027402327,
+                0.17833158929943227,
+                0.9839374794527165
+              ],
+              [
+                0.9999291825931524,
+                -0.007184064890630559,
+                0.009487834854914584
+              ]
+            ],
+            "tilt_deg": 0.6818835338660523
+          },
+          "large_bolt": {
+            "position_m": [
+              0.6758011901360812,
+              -0.48602123557202676,
+              0.015505629093103074
+            ],
+            "rotation": [
+              [
+                0.9102259281342622,
+                0.4067397553711155,
+                -0.07779158793059289
+              ],
+              [
+                -0.4052630592335411,
+                0.9135440719264619,
+                0.03462775575586493
+              ],
+              [
+                0.08515052890493059,
+                6.97578529838816e-06,
+                0.9963680983344188
+              ]
+            ],
+            "tilt_deg": 85.11531907714986
+          },
+          "nut": {
+            "position_m": [
+              0.6956314569871745,
+              -0.08942924945281679,
+              0.12497262626007802
+            ],
+            "rotation": [
+              [
+                0.4378975745995255,
+                -0.2528192867411555,
+                0.8627445290533838
+              ],
+              [
+                -0.7471594113193648,
+                0.4313709963458892,
+                0.5056400672300936
+              ],
+              [
+                -0.4999985282345857,
+                -0.8660262535069285,
+                3.600742287668268e-09
+              ]
+            ],
+            "tilt_deg": 89.99999979369265
+          }
+        },
+        "goals": [
+          {
+            "part": "small_bolt",
+            "seat": "bore_m16",
+            "met": true,
+            "pose_ok": true,
+            "released": true,
+            "at_rest": true,
+            "wrong_seat": null,
+            "distance_mm": 0.40581622674189477,
+            "measures": [
+              {
+                "label": "bolt_m16x50 tilt",
+                "error": 0.6818835338660523,
+                "tolerance": 10.0,
+                "unit": "deg",
+                "passed": true
+              },
+              {
+                "label": "bolt_m16x50 position",
+                "error": 0.7599210071511957,
+                "tolerance": 3.0,
+                "unit": "mm",
+                "passed": true
+              },
+              {
+                "label": "bolt_m16x50 height",
+                "error": 0.04976754945026918,
+                "tolerance": 3.0,
+                "unit": "mm",
+                "passed": true
+              }
+            ]
+          },
+          {
+            "part": "nut",
+            "seat": "hex_m30",
+            "met": false,
+            "pose_ok": false,
+            "released": true,
+            "at_rest": true,
+            "wrong_seat": null,
+            "distance_mm": 10.331056974661847,
+            "measures": [
+              {
+                "label": "nut_m30 tilt",
+                "error": 89.99999979369265,
+                "tolerance": 10.0,
+                "unit": "deg",
+                "passed": false
+              },
+              {
+                "label": "nut_m30 height",
+                "error": 10.172626260078005,
+                "tolerance": 2.0,
+                "unit": "mm",
+                "passed": false
+              },
+              {
+                "label": "nut_m30 position",
+                "error": 1.8023354811134773,
+                "tolerance": 3.500000000000002,
+                "unit": "mm",
+                "passed": true
+              },
+              {
+                "label": "nut_m30 flat alignment",
+                "error": 0.07385079271241882,
+                "tolerance": 14.772280803611537,
+                "unit": "deg",
+                "passed": true
+              }
+            ]
+          }
+        ],
+        "violations": [],
+        "fixture": {
+          "x": 0.616,
+          "y": -0.013,
+          "yaw_deg": -89.7
+        },
+        "safety_peaks": {
+          "tcp_force_n": 38.972368382139074,
+          "momentum_kg_m_s": 5.746705537193504,
+          "power_w": 22.32293300526124
+        },
+        "protective_stop": null
+      },
+      "selected_steps": [
+        {
+          "step": 620,
+          "parts": {
+            "small_bolt": {
+              "position_m": [
+                0.6192398520746233,
+                -0.019898121335192365,
+                0.09080869566819393
+              ],
+              "tilt_deg": 0.695766923383032
+            },
+            "nut": {
+              "position_m": [
+                0.8009999733320001,
+                -0.20599993184491558,
+                0.022938725497740495
+              ],
+              "tilt_deg": 89.99999953527931
+            }
+          },
+          "goals": [
+            {
+              "part": "small_bolt",
+              "seat": "bore_m16",
+              "met": true,
+              "pose_ok": true,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            },
+            {
+              "part": "nut",
+              "seat": "hex_m30",
+              "met": false,
+              "pose_ok": false,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            }
+          ]
+        },
+        {
+          "step": 647,
+          "parts": {
+            "small_bolt": {
+              "position_m": [
+                0.6192401362170359,
+                -0.019898382134490408,
+                0.09080866645744544
+              ],
+              "tilt_deg": 0.695114624240073
+            },
+            "nut": {
+              "position_m": [
+                0.8009999733526895,
+                -0.20599993191317403,
+                0.022938725497740498
+              ],
+              "tilt_deg": 89.99999953527916
+            }
+          },
+          "goals": [
+            {
+              "part": "small_bolt",
+              "seat": "bore_m16",
+              "met": true,
+              "pose_ok": true,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            },
+            {
+              "part": "nut",
+              "seat": "hex_m30",
+              "met": false,
+              "pose_ok": false,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            }
+          ]
+        },
+        {
+          "step": 703,
+          "parts": {
+            "small_bolt": {
+              "position_m": [
+                0.6192407247334403,
+                -0.019898922298997864,
+                0.09080860568909584
+              ],
+              "tilt_deg": 0.6937635872168231
+            },
+            "nut": {
+              "position_m": [
+                0.8006026083857131,
+                -0.2092660634945949,
+                0.049850372028250954
+              ],
+              "tilt_deg": 89.7348738235291
+            }
+          },
+          "goals": [
+            {
+              "part": "small_bolt",
+              "seat": "bore_m16",
+              "met": true,
+              "pose_ok": true,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            },
+            {
+              "part": "nut",
+              "seat": "hex_m30",
+              "met": false,
+              "pose_ok": false,
+              "released": false,
+              "at_rest": true,
+              "wrong_seat": null
+            }
+          ]
+        },
+        {
+          "step": 777,
+          "parts": {
+            "small_bolt": {
+              "position_m": [
+                0.6192415007303101,
+                -0.019899634532837635,
+                0.09080852500408579
+              ],
+              "tilt_deg": 0.6919821716853326
+            },
+            "nut": {
+              "position_m": [
+                0.6954631345567353,
+                -0.08929126842006198,
+                0.12477358586682938
+              ],
+              "tilt_deg": 89.7171572574345
+            }
+          },
+          "goals": [
+            {
+              "part": "small_bolt",
+              "seat": "bore_m16",
+              "met": true,
+              "pose_ok": true,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            },
+            {
+              "part": "nut",
+              "seat": "hex_m30",
+              "met": false,
+              "pose_ok": false,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            }
+          ]
+        },
+        {
+          "step": 793,
+          "parts": {
+            "small_bolt": {
+              "position_m": [
+                0.6192416682615433,
+                -0.019899788296983915,
+                0.09080850750095612
+              ],
+              "tilt_deg": 0.6915975810395596
+            },
+            "nut": {
+              "position_m": [
+                0.6956314568059401,
+                -0.08942924917762643,
+                0.12497262626007813
+              ],
+              "tilt_deg": 89.99999979241186
+            }
+          },
+          "goals": [
+            {
+              "part": "small_bolt",
+              "seat": "bore_m16",
+              "met": true,
+              "pose_ok": true,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            },
+            {
+              "part": "nut",
+              "seat": "hex_m30",
+              "met": false,
+              "pose_ok": false,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            }
+          ]
+        },
+        {
+          "step": 880,
+          "parts": {
+            "small_bolt": {
+              "position_m": [
+                0.6192425776483992,
+                -0.019900622946593838,
+                0.09080841196659653
+              ],
+              "tilt_deg": 0.6895099730246371
+            },
+            "nut": {
+              "position_m": [
+                0.6956314568449445,
+                -0.08942924923628545,
+                0.12497262626007813
+              ],
+              "tilt_deg": 89.99999979022625
+            }
+          },
+          "goals": [
+            {
+              "part": "small_bolt",
+              "seat": "bore_m16",
+              "met": true,
+              "pose_ok": true,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            },
+            {
+              "part": "nut",
+              "seat": "hex_m30",
+              "met": false,
+              "pose_ok": false,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            }
+          ]
+        },
+        {
+          "step": 903,
+          "parts": {
+            "small_bolt": {
+              "position_m": [
+                0.6192428176200304,
+                -0.019900843194294655,
+                0.09080838660859994
+              ],
+              "tilt_deg": 0.6889590926396041
+            },
+            "nut": {
+              "position_m": [
+                0.6956314568557833,
+                -0.08942924925151367,
+                0.12497262626007816
+              ],
+              "tilt_deg": 89.99999979245257
+            }
+          },
+          "goals": [
+            {
+              "part": "small_bolt",
+              "seat": "bore_m16",
+              "met": true,
+              "pose_ok": true,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            },
+            {
+              "part": "nut",
+              "seat": "hex_m30",
+              "met": false,
+              "pose_ok": false,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            }
+          ]
+        },
+        {
+          "step": 1200,
+          "parts": {
+            "small_bolt": {
+              "position_m": [
+                0.6192458998979053,
+                -0.019903672052680624,
+                0.0908080552592377
+              ],
+              "tilt_deg": 0.6818835338660523
+            },
+            "nut": {
+              "position_m": [
+                0.6956314569871745,
+                -0.08942924945281679,
+                0.12497262626007802
+              ],
+              "tilt_deg": 89.99999979369265
+            }
+          },
+          "goals": [
+            {
+              "part": "small_bolt",
+              "seat": "bore_m16",
+              "met": true,
+              "pose_ok": true,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            },
+            {
+              "part": "nut",
+              "seat": "hex_m30",
+              "met": false,
+              "pose_ok": false,
+              "released": true,
+              "at_rest": true,
+              "wrong_seat": null
+            }
+          ]
+        }
+      ],
+      "first_goal_met_steps": {
+        "small_bolt": 398
+      },
+      "selected_decisions": [
+        {
+          "step": 620,
+          "before": {
+            "phase": "survey",
+            "placed": 1,
+            "n_goals": 2,
+            "done_goals": [],
+            "goal": {
+              "seat": "bore_m16",
+              "kind": "bolt",
+              "seat_from": "evidence",
+              "size": 16,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.6056717905178918,
+                  -0.28805882079990186
+                ],
+                "length": 0.06520614333729279,
+                "width": 0.025464258978626406,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          },
+          "after": {
+            "phase": "skill",
+            "placed": 1,
+            "n_goals": 2,
+            "done_goals": [
+              {
+                "kind": "bolt",
+                "seat": "bore_m16"
+              }
+            ],
+            "goal": {
+              "seat": "hex_m30",
+              "kind": "nut",
+              "seat_from": "evidence",
+              "size": 30,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7942548259411027,
+                  -0.21094406449863187
+                ],
+                "length": 0.05267091401150759,
+                "width": 0.048024748165213245,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          }
+        },
+        {
+          "step": 647,
+          "before": {
+            "phase": "skill",
+            "placed": 1,
+            "n_goals": 2,
+            "done_goals": [
+              {
+                "kind": "bolt",
+                "seat": "bore_m16"
+              }
+            ],
+            "goal": {
+              "seat": "hex_m30",
+              "kind": "nut",
+              "seat_from": "evidence",
+              "size": 30,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7942548259411027,
+                  -0.21094406449863187
+                ],
+                "length": 0.05267091401150759,
+                "width": 0.048024748165213245,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          },
+          "after": {
+            "phase": "skill",
+            "placed": 1,
+            "n_goals": 2,
+            "done_goals": [
+              {
+                "kind": "bolt",
+                "seat": "bore_m16"
+              }
+            ],
+            "goal": {
+              "seat": "hex_m30",
+              "kind": "nut",
+              "seat_from": "evidence",
+              "size": 30,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7942548259411027,
+                  -0.21094406449863187
+                ],
+                "length": 0.05267091401150759,
+                "width": 0.048024748165213245,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          }
+        },
+        {
+          "step": 703,
+          "before": {
+            "phase": "skill",
+            "placed": 1,
+            "n_goals": 2,
+            "done_goals": [
+              {
+                "kind": "bolt",
+                "seat": "bore_m16"
+              }
+            ],
+            "goal": {
+              "seat": "hex_m30",
+              "kind": "nut",
+              "seat_from": "evidence",
+              "size": 30,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7942548259411027,
+                  -0.21094406449863187
+                ],
+                "length": 0.05267091401150759,
+                "width": 0.048024748165213245,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          },
+          "after": {
+            "phase": "skill",
+            "placed": 1,
+            "n_goals": 2,
+            "done_goals": [
+              {
+                "kind": "bolt",
+                "seat": "bore_m16"
+              }
+            ],
+            "goal": {
+              "seat": "hex_m30",
+              "kind": "nut",
+              "seat_from": "evidence",
+              "size": 30,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7942548259411027,
+                  -0.21094406449863187
+                ],
+                "length": 0.05267091401150759,
+                "width": 0.048024748165213245,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          }
+        },
+        {
+          "step": 793,
+          "before": {
+            "phase": "skill",
+            "placed": 1,
+            "n_goals": 2,
+            "done_goals": [
+              {
+                "kind": "bolt",
+                "seat": "bore_m16"
+              }
+            ],
+            "goal": {
+              "seat": "hex_m30",
+              "kind": "nut",
+              "seat_from": "evidence",
+              "size": 30,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7942548259411027,
+                  -0.21094406449863187
+                ],
+                "length": 0.05267091401150759,
+                "width": 0.048024748165213245,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          },
+          "after": {
+            "phase": "survey",
+            "placed": 2,
+            "n_goals": 2,
+            "done_goals": [
+              {
+                "kind": "bolt",
+                "seat": "bore_m16"
+              }
+            ],
+            "goal": {
+              "seat": "hex_m30",
+              "kind": "nut",
+              "seat_from": "evidence",
+              "size": 30,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7942548259411027,
+                  -0.21094406449863187
+                ],
+                "length": 0.05267091401150759,
+                "width": 0.048024748165213245,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          }
+        },
+        {
+          "step": 880,
+          "before": {
+            "phase": "survey",
+            "placed": 2,
+            "n_goals": 2,
+            "done_goals": [
+              {
+                "kind": "bolt",
+                "seat": "bore_m16"
+              }
+            ],
+            "goal": {
+              "seat": "hex_m30",
+              "kind": "nut",
+              "seat_from": "evidence",
+              "size": 30,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7942548259411027,
+                  -0.21094406449863187
+                ],
+                "length": 0.05267091401150759,
+                "width": 0.048024748165213245,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          },
+          "after": {
+            "phase": "done",
+            "placed": 2,
+            "n_goals": 2,
+            "done_goals": [
+              {
+                "kind": "bolt",
+                "seat": "bore_m16"
+              },
+              {
+                "kind": "nut",
+                "seat": "hex_m30"
+              }
+            ],
+            "goal": {
+              "seat": "hex_m30",
+              "kind": "nut",
+              "seat_from": "evidence",
+              "size": 30,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7942548259411027,
+                  -0.21094406449863187
+                ],
+                "length": 0.05267091401150759,
+                "width": 0.048024748165213245,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          }
+        },
+        {
+          "step": 903,
+          "before": {
+            "phase": "fb_review",
+            "placed": 2,
+            "n_goals": 2,
+            "done_goals": [
+              {
+                "kind": "bolt",
+                "seat": "bore_m16"
+              },
+              {
+                "kind": "nut",
+                "seat": "hex_m30"
+              }
+            ],
+            "goal": {
+              "seat": "hex_m30",
+              "kind": "nut",
+              "seat_from": "evidence",
+              "size": 30,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7942548259411027,
+                  -0.21094406449863187
+                ],
+                "length": 0.05267091401150759,
+                "width": 0.048024748165213245,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          },
+          "after": {
+            "phase": "done",
+            "placed": 2,
+            "n_goals": 2,
+            "done_goals": [
+              {
+                "kind": "bolt",
+                "seat": "bore_m16"
+              },
+              {
+                "kind": "nut",
+                "seat": "hex_m30"
+              }
+            ],
+            "goal": {
+              "seat": "hex_m30",
+              "kind": "nut",
+              "seat_from": "evidence",
+              "size": 30,
+              "attempt": 0,
+              "part": {
+                "xy": [
+                  0.7942548259411027,
+                  -0.21094406449863187
+                ],
+                "length": 0.05267091401150759,
+                "width": 0.048024748165213245,
+                "hole": 0.0
+              }
+            },
+            "attempts": 0
+          }
+        }
+      ]
+    }
+  ],
+  "evidence_note": "Condensed from per-step physics states and calls. Full state_z recordings are produced by fixture_repros.py; policy logs are included alongside this file."
+}
