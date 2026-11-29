@@ -62,7 +62,27 @@ A script that assembles the HF upload folder:
   `/weights/...` paths
 - licence files
 
-Then `hf upload` (a human provides the account). Test with `hf download --revision <sha>` + selftest + `practice --model ...`.
+Keep one Hub repo per model family. For SmolVLA, `modal_eval.py::upload` tags the commit, writes
+`provenance.json` in the snapshot and prints the exact `repo_id@SHA`. Pass `--eval-name <name>` to
+write the publication record next to that volume eval's `run.json`; without it the publication record
+has its own directory under `evals/`. The recorded policy SHA describes the checkout used for upload
+selftest (or for the eval in the eval record), not proof of the training checkout. A dataset revision
+is recorded as configured at training time; use a pinned dataset SHA at training time for reproducibility.
+For an eval-only rerun, use `modal_eval.py::evaluate --model <org>/<model>@<full-HF-commit-sha>` from
+the policy checkout with the matching `manifest.json` entry point. This downloads the snapshot without uploading it.
+
+For manual publishing (including scripted/Qwen weights), put the known source model/dataset revisions,
+policy Git SHA, run ID and checkpoint in `provenance.json` alongside the staged weights. Then:
+
+```sh
+hf upload <org>/<model> <weights-dir> --revision main --commit-message "Publish <tag>"
+hf repos tag create <org>/<model> <tag> --revision <full-upload-commit-sha>
+hf download <org>/<model> --revision <full-upload-commit-sha>
+```
+
+Use a tag such as `clean1-20261128T164737Z-step3000` (UTC; omit the step if unknown). Get the full
+SHA from the upload commit URL, not the moving `main` ref. Selftest the pinned snapshot and test
+with `practice --model ... --revision <full-upload-commit-sha>` before submission.
 - **Done when:** `practice` runs the uploaded snapshot offline and reports load time, peak memory and `/act` p50/p95
   within budget (design for 60 s per attempt).
 
