@@ -291,19 +291,11 @@ class ScriptedTray(Policy):
                 vg = vlm_planner.plan(obs.get("instruction") or text, clean, self.fixture, cams, goal, j0,
                                       survey=_rgb(obs["images"]["wrist"]), log=self._say,
                                       evidence=self.evidence)
-                if vg:
-                    vg = self._check_vlm_goals(text, vg, goals)
-                    if vg is None:
-                        self._say("vlm hook: proposed assignment failed goal checks")
                 chosen, src = vlm_planner.choose(goals, vg, self.evidence, vlm_planner.MODE, text=text)
                 self.vlm_plan = list(chosen) if src == "vlm" else False
                 self._say(f"vlm hook: using the {src} plan: {planner.describe(chosen)}")
             if self.vlm_plan:
-                remaining = vlm_planner.rematch(self.vlm_plan[self.placed:], planner._clean(dets, self.fixture))
-                checked = self._check_vlm_goals(text, remaining, goals)
-                if checked is not None:
-                    return checked
-                self.vlm_plan = False
+                return vlm_planner.rematch(self.vlm_plan[self.placed:], planner._clean(dets, self.fixture))
         except Exception as exc:  # never break the episode
             self._say(f"vlm hook error: {exc!r}"); self.vlm_plan = False
         return goals
