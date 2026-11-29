@@ -55,6 +55,34 @@ def test_restack_keeps_planner_standing_bolt(with_alternate):
     assert goal["alts"] == alts
 
 
+def test_restack_prefers_spawn_region_for_standing_bolt():
+    bolt = {"xy": (.70, -.50), "length": .044, "width": .042, "hole": 0}
+    blob = {"xy": (.10, -.21), "length": .067, "width": .015, "hole": 0}
+    ring = {"xy": (.40, -.36), "length": .036, "width": .036, "hole": .22}
+    planned = {"kind": "washer", "seat": None, "part": ring, "on": blob}
+
+    goal, = washer.restack("Slide the washer over the standing bolt.", [planned], [bolt, blob, ring])
+
+    assert goal["on"] is bolt
+
+
+@pytest.mark.parametrize("on, correction, expected", [
+    ("washer", .006, [.506, 0]),
+    ("washer", .001, None),
+    (None, .006, None),
+])
+def test_registered_bolt_skill_uses_washer_seat_refinement(monkeypatch, on, correction, expected):
+    seat = "bore_m30"
+    policy = SimpleNamespace(episode="episode", fixture=(.5, 0, 0))
+    washer._state(policy).seat_xy[seat] = [.5 + correction, 0]
+    monkeypatch.setattr(washer, "seat_pose", lambda *_: (.5, 0, 0, 0, 0))
+    wrapped = washer.register({seat: lambda p, goal, obs, joints: goal})[seat]
+    goal = {"kind": "bolt", "seat": seat, "on": on}
+
+    assert wrapped(policy, goal, None, None).get("washer_bore_xy") == expected
+    assert "washer_bore_xy" not in goal
+
+
 @pytest.mark.parametrize("grip", [0.073, 0.172])
 def test_release_does_not_descend_if_grip_is_lost_during_carry(monkeypatch, grip):
     survey = []
@@ -68,3 +96,22 @@ def test_release_does_not_descend_if_grip_is_lost_during_carry(monkeypatch, grip
 
     assert not policy.queue
     assert survey == [(policy, "survey")]
+
+
+@pytest.mark.parametrize("size, on_bolt, straight", [(20, True, True), (20, False, False), (33, True, False)])
+def test_small_washer_carries_straight_over_a_bolt(monkeypatch, size, on_bolt, straight):
+    q = np.zeros(6)
+    steps = []
+    monkeypatch.setattr(washer, "tool_yaw", lambda _: 0)
+    monkeypatch.setattr(washer, "inside", lambda _: True)
+    monkeypatch.setattr(washer.geom, "gripperframe", lambda _: np.eye(4))
+    monkeypatch.setattr(washer.motion, "move_to", lambda *_: [q])
+
+    def cart_path(*_, step=None):
+        steps.append(step)
+        return [q]
+
+    monkeypatch.setattr(washer.motion, "cart_path", cart_path)
+
+    assert washer.plan_place(q, (.5, -.1), -.1, size, on_bolt=on_bolt)
+    assert (washer.SMALL_WASHER_BOLT_CARRY_STEP in steps) is straight
