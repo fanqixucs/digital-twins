@@ -150,11 +150,13 @@ def plan_grasp(q0, det: dict, bore: str | None = None, head_flip: bool = False, 
 
 PROBE_STEP = 0.012         # m toward the head per probe after a grasp that closed on the shank
 MAX_PROBES = 5             # 60 mm: past the end of an M24 shank
+INWARD_STEP = 0.016        # m back along the bolt when an initial head grasp closes on nothing
+MAX_INWARD_PROBES = 3      # 48 mm: covers shadow overshoot past the head end
 
 
-def plan_probe(q0, info: dict, step: float = PROBE_STEP):
-    """Closed on the shank: open, rise a little, move `step` toward the (believed) head end, close again. Closing on
-    nothing then means the head is at the other end; closing on the head means the head end was just mis-measured."""
+def plan_probe(q0, info: dict, step: float = PROBE_STEP, count_probe: bool = True):
+    """Open, rise a little, move `step` along the (believed) head direction, close again. Positive `step` probes from
+    the shank toward the head; negative `step` steps inward from an overshot head end."""
     R, z = info["R"], info["z"]
     h = np.array([math.cos(info["head_yaw"]), math.sin(info["head_yaw"])])
     gx, gy = np.asarray(info["xy"]) + h * step
@@ -163,12 +165,16 @@ def plan_probe(q0, info: dict, step: float = PROBE_STEP):
     up = motion.cart_path(q0, list(np.asarray(info["xy"])) + [z + 0.02], R)
     over = motion.cart_path(up[-1], [gx, gy, z + 0.02], R) if up else None
     down = motion.cart_path(over[-1], [gx, gy, z], R) if over else None
-    if not down:
+    if not down or not all(_safe(q) for q in up + over + down):
         return None
     path += [(q, 1.0) for q in up + over + down]
     _hold(path, down[-1], SETTLE_STEPS, 1.0)
     _hold(path, down[-1], CLOSE_STEPS, 0.0)
-    info.update(xy=(float(gx), float(gy)), probes=info["probes"] + 1)
+    info.update(xy=(float(gx), float(gy)))
+    if count_probe:
+        info["probes"] = info["probes"] + 1
+    else:
+        info["inward"] = info.get("inward", 0) + 1
     return path
 
 
@@ -330,31 +336,33 @@ def plan_insert(q0, info: dict, fixture, insert_step: float = INSERT_STEP):
     # chamfer and the pads slide off the head; let go, the chamfer centres the falling bolt
     z_rel = max(BLOCK_TOP_Z - RELEASE_TIP_DEPTH + below, BLOCK_TOP_Z + PAD_CLEAR + PAD_HALF)
     z_rel = min(z_rel, z_pre)
-    z_high = max(CARRY_Z, z_pre)
-    q = np.asarray(q0, float)
-    T = geom.gripperframe(q)
-    up = motion.cart_path(q, list(T[:2, 3]) + [z_high], T[:3, :3])
-    if up is None:
-        return None
-    q = up[-1] if up else q
-    for dpsi in DPSI_DEG:
-        psi = fyaw + math.radians(dpsi)
-        a = np.array([math.cos(psi), math.sin(psi), 0.0])      # approach (horizontal)
-        x = np.array([0.0, 0.0, info["sigma"]])                # head (along sigma * x) points up
-        R = np.column_stack([x, np.cross(a, x), a]) @ _ry(-info["sigma"] * _lying_tilt(bore))
-        P = lambda z: np.array([cx, cy, z]) - d * a           # gripperframe for a grasp point at (cx, cy, z)
-        for qh in _final_qs(q, P(z_high), R):
-            chain = _chain(q, qh, P, R, z_high, z_pre, z_rel, insert_step)
-            if chain is None:
-                continue
-            carry, down, ins, ret = chain
-            info["dpsi"] = dpsi
-            qr = (ins or down or carry)[-1]
-            out = [(p, 0.0) for p in up + carry + down + ins]
-            _hold(out, qr, SETTLE_STEPS, 0.0)
-            _hold(out, qr, OPEN_STEPS, 1.0)
-            out += [(p, 1.0) for p in ret]
-            return out
+    q_start = np.asarray(q0, float)
+    T = geom.gripperframe(q_start)
+    z_base = max(CARRY_Z, z_pre)
+    for z_high, check_clear in ((z_base, True), (z_base + 0.08, True), (z_base, False)):
+        up = motion.cart_path(q_start, list(T[:2, 3]) + [z_high], T[:3, :3])
+        if up is None or not all(_safe(p) for p in up):
+            continue
+        q = up[-1] if up else q_start
+        for dpsi in DPSI_DEG:
+            psi = fyaw + math.radians(dpsi)
+            a = np.array([math.cos(psi), math.sin(psi), 0.0])      # approach (horizontal)
+            x = np.array([0.0, 0.0, info["sigma"]])                # head (along sigma * x) points up
+            R = np.column_stack([x, np.cross(a, x), a]) @ _ry(-info["sigma"] * _lying_tilt(bore))
+            P = lambda z: np.array([cx, cy, z]) - d * a           # gripperframe for a grasp point at (cx, cy, z)
+            for qh in _final_qs(q, P(z_high), R):
+                chain = _chain(q, qh, P, R, z_high, z_pre, z_rel, insert_step,
+                               fixture=fixture if check_clear else None, d=d, below=below, sigma=info["sigma"])
+                if chain is None:
+                    continue
+                carry, down, ins, ret = chain
+                info["dpsi"] = dpsi
+                qr = (ins or down or carry)[-1]
+                out = [(p, 0.0) for p in up + carry + down + ins]
+                _hold(out, qr, SETTLE_STEPS, 0.0)
+                _hold(out, qr, OPEN_STEPS, 1.0)
+                out += [(p, 1.0) for p in ret]
+                return out
     return None
 
 
@@ -390,11 +398,26 @@ def plan_stand_in_tray(q0, info: dict, fixture, tray_xy):
     return None
 
 
-def _chain(q, qh, P, R, z_high, z_pre, z_rel, insert_step: float = INSERT_STEP):
+def _carry_clears_fixture(carry, fixture, d: float, below: float, sigma: float) -> bool:
+    """Check that the held bolt shank does not clip the fixture block during a joint-space carry arc."""
+    for p in carry:
+        T = geom.gripperframe(p)
+        g = T[:3, 3] + d * T[:3, 2]
+        tip = g - sigma * below * T[:3, 0]
+        for pt in (tip, 0.5 * (g + tip), g):
+            if pt[2] < BLOCK_TOP_Z + 0.015 and fixture_gap(fixture, pt[:2]) < 0.025:
+                return False
+    return True
+
+
+def _chain(q, qh, P, R, z_high, z_pre, z_rel, insert_step: float = INSERT_STEP,
+           fixture=None, d: float = 0.0, below: float = 0.0, sigma: float = 1.0):
     """carry (joint move to qh), down to the pre-insert height, slow insert, retreat up; None if any part is unsafe."""
     ok = lambda path: path is not None and all(_safe(p) for p in path)
     carry = _joint_move_safe(q, qh)
     if carry is None:
+        return None
+    if fixture is not None and not _carry_clears_fixture(carry, fixture, d, below, sigma):
         return None
     down = motion.cart_path(qh, P(z_pre), R) if z_pre < z_high else []
     if not ok(down):
@@ -809,7 +832,10 @@ class HoleRun:
         if not self.reacquire:
             return [d for d in near if d["length"] > 0.035]
         clear = [d for d in near if all(math.dist(d["xy"], xy) > 0.065 for xy in self.stationary)]
-        strong = [d for d in clear if 0.035 < d["length"] < 0.078 and d["width"] < 0.035]
+        b = BOLTS[self.bore]
+        max_len = (b["length"] + b["head"]) * 1.30
+        max_w = b["af"] + 0.011
+        strong = [d for d in clear if 0.035 < d["length"] < max_len and d["width"] < max_w]
         if strong:
             return strong if len(strong) == 1 else []
         # The release moved this part away from the original evidence. Only relax the silhouette
@@ -832,6 +858,16 @@ class HoleRun:
             soft = perception.detect_parts(rgb, joints, local=True, local_contrast=20)
             credible = [d for d in soft if math.dist(d["xy"], t0["xy"]) < 0.032 and 0.045 < d["length"] < 0.075
                         and 0.012 < d["width"] < 0.032 and d["hole"] < 0.05 and not d["cut"]
+                        and all(math.dist(d["xy"], xy) > 0.065 for xy in self.stationary)]
+            if len(credible) == 1:
+                near = credible
+                t = dict(credible[0])
+        elif not self.reacquire and (not near or max(t["length"], t0["length"]) < 0.055):
+            soft = perception.detect_parts(rgb, joints, local=True, local_contrast=20)
+            min_gain = max(t["length"], t0["length"]) * 1.25
+            credible = [d for d in soft if math.dist(d["xy"], t0["xy"]) < 0.07 and 0.045 < d["length"] < 0.145
+                        and 0.012 < d["width"] < 0.058 and d["length"] > 1.5 * d["width"]
+                        and d["length"] > min_gain and d["hole"] < 0.05 and not d["cut"]
                         and all(math.dist(d["xy"], xy) > 0.065 for xy in self.stationary)]
             if len(credible) == 1:
                 near = credible
@@ -922,6 +958,11 @@ class HoleRun:
             self.det = det
             if self._tries() < MAX_TRIES + 1:
                 self._grasp(det); return
+        if c is None and info["probes"] == 0 and grip <= 0.9 and info.get("inward", 0) < MAX_INWARD_PROBES:
+            probe = plan_probe(self.p._last_q(), info, step=-INWARD_STEP, count_probe=False)
+            if probe is not None:
+                self.say(f"closed on nothing at head end; probing inward ({info.get('inward', 0)}/{MAX_INWARD_PROBES})")
+                self.push(probe); return
         if c is None and info["probes"] == 0 and self.variant == 1 and not getattr(self, "unflipped", False):
             # retry 1 tried the other end first and closed on nothing there: grasp the detected head end now
             self.unflipped = True
@@ -930,6 +971,13 @@ class HoleRun:
             self._grasp(self.det); return
         if c is None or not c[1]:
             self._release_and_survey("no head in the grip; looking again"); return
+        if info.get("inward", 0) > 0 and not info.get("centered"):
+            # first contact after stepping inward from nothing catches the head's outer edge: center the pads on it
+            probe = plan_probe(self.p._last_q(), info, step=-0.010, count_probe=False)
+            if probe is not None:
+                info["centered"] = True
+                self.say("centering grip on head after inward probe")
+                self.push(probe); return
         if self.refined_bore:
             if c[0] != self.refined_bore:
                 self._release_and_survey("grip does not confirm the close-up size"); return

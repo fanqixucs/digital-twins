@@ -38,3 +38,85 @@ def test_laydown_reacquisition_ignores_stationary_parts_and_requires_unique_frag
     assert run._lay_candidates([decoy, moved], 0.12) == [moved]
     assert run._lay_candidates([decoy], 0.12) == []
     assert run._lay_candidates([moved, {**moved, "xy": (0.56, -0.29)}], 0.12) == []
+
+
+def test_laydown_reacquisition_scales_bounds_to_bore_size():
+    policy = Mock(fixture=(0.55, 0, 0))
+    m24 = {"xy": (0.55, -0.30), "length": 0.088, "width": 0.038, "hole": 0.0}
+    run_m24 = HoleRun(policy, {"part": m24, "seat": "bore_m24", "reacquire": True})
+    run_m24.lay_xy = (0.53, -0.34)
+    assert run_m24._lay_candidates([m24], 0.10) == [m24]
+
+    run_m16 = HoleRun(policy, {"part": m24, "seat": "bore_m16", "reacquire": True})
+    run_m16.lay_xy = (0.53, -0.34)
+    assert run_m16._lay_candidates([m24], 0.10) == []
+
+
+def test_inward_probe_on_empty_initial_grasp_and_centering_on_head():
+    import numpy as np
+
+    policy = Mock(done_goals=[])
+    policy._last_q.return_value = np.zeros(6)
+    policy.queue = []
+    bolt = {"xy": (0.66, -0.30), "length": 0.082, "width": 0.036, "hole": 0.0, "head_yaw": -1.2}
+    run = HoleRun(policy, {"part": bolt, "seat": "bore_m24"})
+    run.info = {"bore": "bore_m24", "probes": 0, "xy": (0.67, -0.32), "z": -0.04, "R": np.eye(3), "head_yaw": -1.2}
+
+    fake_path = [(np.zeros(6), 0.0)]
+    with patch("policy.scripted.skill_hole.plan_probe", return_value=fake_path) as probe_fn:
+        run._check(None, None, 0.073)
+    probe_fn.assert_called_once()
+    assert probe_fn.call_args.kwargs["step"] < 0
+    assert probe_fn.call_args.kwargs["count_probe"] is False
+
+    run.info["inward"] = 1
+    with patch("policy.scripted.skill_hole.plan_probe", return_value=fake_path) as center_fn:
+        run._check(None, None, 0.327)
+    center_fn.assert_called_once()
+    assert center_fn.call_args.kwargs["step"] < 0
+    assert center_fn.call_args.kwargs["count_probe"] is False
+    assert run.info["centered"] is True
+
+
+def test_closeup_soft_contrast_recovers_truncated_bolt():
+    import numpy as np
+
+    policy = Mock(done_goals=[], fixture=(0.55, 0, 0))
+    t0 = {"xy": (0.45, -0.50), "length": 0.050, "width": 0.025, "hole": 0.0, "axis_yaw": -2.4, "head_yaw": 0.7}
+    full = {"xy": (0.508, -0.504), "length": 0.122, "width": 0.052, "hole": 0.0, "cut": False,
+            "axis_yaw": 2.6, "head_yaw": 2.6, "pixels": 1179}
+    run = HoleRun(policy, {"part": t0, "seat": "bore_m30"})
+    run.look_q = np.zeros(6)
+
+    def fake_detect(rgb, joints, local=False, local_contrast=None):
+        if local_contrast == 20:
+            return [full]
+        return []
+
+    with patch("policy.scripted.perception.view_settled", return_value=True), \
+         patch("policy.scripted.skill_hole._rgb", return_value=np.zeros((10, 10, 3), np.uint8)), \
+         patch("policy.scripted.perception.detect_parts", side_effect=fake_detect), \
+         patch.object(run, "_grasp") as grasp_fn:
+        run._look({}, np.zeros(6), 1.0)
+    grasp_fn.assert_called_once()
+    assert grasp_fn.call_args.args[0]["length"] == 0.122
+
+
+def test_carry_clears_fixture_rejects_low_tip_in_footprint():
+    import numpy as np
+    from policy.scripted.skill_hole import _carry_clears_fixture
+
+    fixture = (0.55, 0.0, 0.0)
+    # gripperframe at (0.55, 0.0, 0.02) with +z down, +x up -> grasp at z=0.02-0.12=-0.10, tip even lower
+    T_low = np.eye(4)
+    T_low[:3, 3] = [0.55, 0.0, 0.02]
+    T_low[:3, 0] = [0.0, 0.0, 1.0]
+    T_low[:3, 2] = [1.0, 0.0, 0.0]
+
+    T_high = T_low.copy()
+    T_high[:3, 3] = [0.55, 0.0, 0.25]
+
+    with patch("policy.scripted.geom.gripperframe", return_value=T_low):
+        assert _carry_clears_fixture([np.zeros(6)], fixture, d=0.12, below=0.11, sigma=1.0) is False
+    with patch("policy.scripted.geom.gripperframe", return_value=T_high):
+        assert _carry_clears_fixture([np.zeros(6)], fixture, d=0.12, below=0.11, sigma=1.0) is True
