@@ -66,6 +66,27 @@ def test_restack_prefers_spawn_region_for_standing_bolt():
     assert goal["on"] is bolt
 
 
+def test_standing_bolt_alternates_prefer_elongated_detection():
+    bolt = {"xy": (.72, -.53), "length": .041, "width": .014, "hole": 0}
+    nut = {"xy": (.51, -.45), "length": .024, "width": .020, "hole": 0}
+    ring = {"xy": (.44, -.31), "length": .036, "width": .036, "hole": .22}
+
+    assert washer._standing_candidates({"part": ring, "alts": [nut, bolt]}) == [bolt, nut]
+
+
+def test_restack_recovers_bolt_fragment_from_merged_washer_detection():
+    bolt = {"xy": (.675, -.524), "length": .037, "width": .013, "hole": 0}
+    nut = {"xy": (.377, -.529), "length": .025, "width": .022, "hole": 0}
+    joined = {**bolt, "xy": (.667, -.540), "length": .054, "merged": True}
+    planned = {"kind": "washer", "seat": None, "part": joined, "on": nut, "base": nut}
+
+    goal, = washer.restack("Put the washer on the bolt.", [planned], [bolt, nut])
+
+    assert goal["on"] is bolt
+    assert goal["part"] is joined
+    assert planned["on"] is nut
+
+
 @pytest.mark.parametrize("on, correction, expected", [
     ("washer", .006, [.506, 0]),
     ("washer", .001, None),

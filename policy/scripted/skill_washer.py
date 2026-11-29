@@ -140,6 +140,11 @@ def restack(text: str, goals: list[dict], dets=()) -> list[dict]:
         if g.get("kind") == "washer":
             taken = [h["part"] for h in goals if h is not g]
             base = g["on"] if g is stack else None
+            if base is not None and g["part"].get("merged") and not _bolt_candidate(base):
+                fragments = [d for d in dets if _same(d, g["part"]) and _bolt_candidate(d) and not d.get("cut")]
+                if fragments:
+                    base = max(fragments, key=_boltness)
+                    g = {**g, "on": base, "base": base}
             # parts of the other goals last: the planner may have swapped the washer and the bolt
             g = {**g, "alts": sorted((d for d in dets if not _same(d, g["part"]) and not _same(d, base)),
                                      key=lambda d: (not any(_same(d, x) for x in taken), _ringness(d)), reverse=True)}
@@ -150,9 +155,10 @@ def restack(text: str, goals: list[dict], dets=()) -> list[dict]:
 
 
 def _standing_candidates(goal):
-    return sorted((d for d in goal["alts"] if _standing_candidate(d)
+    return sorted((d for d in goal["alts"] if (_standing_candidate(d) or _bolt_candidate(d))
                    and math.dist(d["xy"], goal["part"]["xy"]) > 0.04),
-                  key=lambda d: (planner._in_spawn(d["xy"]), not perception_wide.near_pads(d),
+                  key=lambda d: (planner._in_spawn(d["xy"]), _bolt_candidate(d) and not d.get("cut"),
+                                 not perception_wide.near_pads(d),
                                  not d.get("cut"), d["width"]), reverse=True)
 
 
