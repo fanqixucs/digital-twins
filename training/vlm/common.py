@@ -82,8 +82,9 @@ def plan_set(goals: list[dict]) -> list[tuple]:
     out = []
     for g in goals:
         part = g["part"].get("truth") or "?"
-        if g.get("seat") == "on_bolt":
-            out.append((part, "on:" + (g["base"].get("truth") or "?")))
+        if g.get("seat") in ("on_bolt", None):     # VLM: seat on_bolt + base; rule planner: seat None + on/base
+            base = g.get("base") if isinstance(g.get("base"), dict) else None
+            out.append((part, "on:" + ((base or {}).get("truth") or "?")))
         elif g.get("on") == "washer":
             out.append((part, g["seat"] + "/through"))
         else:

@@ -38,7 +38,7 @@ WRIST_ROWS = 260            # the home wrist view: rows below this are the gripp
 MAX_NEW_TOKENS = 400        # greedy; a "changes" list first needs ~250 tokens
 # prompt style flags (training/vlm/RESULTS.md): pose (goal pose lying/standing), changes (reason first), diff (boxes
 # on the goal views where the goal picture differs), guess (our measured kind/size per part), noside, nosurvey
-STYLE = frozenset(f for f in os.environ.get("RC_VLM_STYLE", "pose").split(",") if f)
+STYLE = frozenset(f for f in os.environ.get("RC_VLM_STYLE", "pose,guess,diff").split(",") if f)
 
 PART_COL, SEAT_COL = (255, 230, 0), (255, 0, 200)
 
@@ -50,6 +50,7 @@ class Request:
     images: list                     # PIL images in prompt order
     parts: dict                      # "P1" -> det
     image_notes: list = field(default_factory=list)
+    max_new_tokens: int = 220        # a plain goals list is < 150 tokens; "changes" first needs ~400
 
 
 def _pil(a):
@@ -188,7 +189,7 @@ def build_request(instruction: str, dets: list[dict], fixture_pose, cur: dict, g
                            measured="Our detector's guess for each part (sizes can be off; trust the pictures):"
                            if "guess" in style else "Measured top-down footprint of each part:",
                            schema=schema.format())
-    return Request(prompt, images, tags, notes)
+    return Request(prompt, images, tags, notes, 400 if "changes" in style else 220)
 
 
 PROMPT = """A UR robot arm must do one task on a table with a cyan fixture.
@@ -369,6 +370,26 @@ def refine(goals: list[dict] | None, evidence) -> list[dict] | None:
 
 
 # ------------------------------------------------------------------ arbitration
+def _tray_change(evidence) -> float:
+    """Most-changed spot along the tray's long axis (the seat_change probe is one disc at the tray centre; a part set
+    down near an end of the 22 cm tray leaves it unchanged)."""
+    from . import geom
+    fp = getattr(evidence, "fixture_pose", None)
+    if fp is None:
+        return evidence.seat_change.get("tray", float("nan"))
+    st = geom.G()["seats_in_fixture_frame"]["tray"]
+    (lx, ly), half = st["local_xy"], st.get("half", [0.0475, 0.111])
+    x, y, yaw = fp
+    c, sn = math.cos(yaw), math.sin(yaw)
+    vals = []
+    for t in np.linspace(-0.8, 0.8, 5):
+        px, py = lx, ly + t * half[1]
+        v = evidence.change_at((x + c * px - sn * py, y + sn * px + c * py, st["floor_z"] + 0.01), 0.03)
+        if v == v:
+            vals.append(v)
+    return max(vals) if vals else float("nan")
+
+
 def contradicts(rule_goals: list[dict], evidence) -> bool:
     """Rule plan vs the goal picture: a fixture seat the goal fills that no goal plans, or a planned hole / pocket
     that stays empty in the goal picture."""
@@ -377,15 +398,17 @@ def contradicts(rule_goals: list[dict], evidence) -> bool:
     from . import planner
     filled = set(evidence.filled((*planner.BORES, *planner.POCKETS)))
     planned = {g["seat"] for g in rule_goals if g["seat"] != "tray"}
-    if filled - planned:
+    standing = any(g.get("pose") == "standing" for g in rule_goals)
+    if filled - planned and not standing:      # a bolt standing in the tray hides the seats next to it in the views
         return True
     for s in planned:
         v = evidence.seat_change.get(s, float("nan"))
         if v == v and v < 0.08:
             return True
-    tray = evidence.seat_change.get("tray", float("nan"))
-    if tray == tray and tray < 0.05 and any(g["seat"] == "tray" for g in rule_goals):
-        return True
+    if any(g["seat"] == "tray" for g in rule_goals):
+        tray = _tray_change(evidence)
+        if tray == tray and tray < 0.05:
+            return True
     return False
 
 
@@ -548,12 +571,12 @@ def load(log=print) -> bool:
 
 def plan(instruction, dets, fixture_pose, cur, goal, joint_pos0, survey=None, survey_q=None, log=print,
          evidence=None):
-    """Validated VLM goals (planner format) or None. Never raises. `evidence` is unused (kept for callers)."""
+    """Validated VLM goals (planner format) or None. Never raises. `evidence` (GoalEvidence) draws the diff boxes."""
     if _RUNNER is None:
         return None
     try:
-        req = build_request(instruction, dets, fixture_pose, cur, goal, joint_pos0, survey, survey_q)
-        text, secs = _RUNNER.generate(req.images, req.prompt)
+        req = build_request(instruction, dets, fixture_pose, cur, goal, joint_pos0, survey, survey_q, evidence=evidence)
+        text, secs = _RUNNER.generate(req.images, req.prompt, max_new_tokens=req.max_new_tokens)
         goals = parse_reply(text, req)        # sanitize() + refine() happen in choose(), with the rule plan
         log(f"vlm ({secs:.1f}s): {text.strip()[:300]!r} -> {None if goals is None else len(goals)} goals")
         return goals
