@@ -468,14 +468,25 @@ class ScriptedTray(Policy):
     # seat name -> skill(policy, goal, obs, joints); teammates register hole / pocket skills here
     SEAT_SKILLS: dict = skill_washer.register({**skill_pocket.SEAT_SKILLS, **{b: skill_hole.run for b in ("bore_m16", "bore_m24", "bore_m30")}})
 
-    def _plan_seat(self, goal, obs, joints, goals=()) -> None:
+    def _plan_seat(self, goal, obs, joints, goals=(), dets=()) -> None:
         """Dispatch a planner goal to its seat skill, with the fallback's retry state."""
         nuts = tuple(g["part"]["xy"] for g in (goal, *goals) if g["kind"] == "nut")
         if (goal := fallback.next_goal(self, goal, goals)) is None:
             return
         skill = skill_hole.run if self._stand_tray(goal) else self.SEAT_SKILLS.get(goal["seat"])
-        if nuts and goal["kind"] == "bolt" and goal["seat"] in planner.BORES:
-            goal = {**goal, "known_nuts": nuts}
+        if goal["kind"] == "bolt" and (goal["seat"] in planner.BORES or self._stand_tray(goal)):
+            extra = {}
+            if nuts:
+                extra["known_nuts"] = nuts
+            if dets and self.evidence is not None:
+                goal_xys = [g["part"]["xy"] for g in (goal, *goals) if g.get("part") is not None]
+                stays = tuple(d["xy"] for d in dets if max(d["length"], d["width"]) > 0.025
+                              and self.evidence.part_change(d) < planner.STAYS
+                              and all(math.dist(d["xy"], xy) > 0.05 for xy in goal_xys))
+                if stays:
+                    extra["stationary"] = tuple(goal.get("stationary", ())) + stays
+            if extra:
+                goal = {**goal, **extra}
         self.goal = self.fb_goal = goal
         if skill is not None:
             if skill(self, goal, obs, joints) is not False:
@@ -807,7 +818,7 @@ class ScriptedTray(Policy):
             if goals:
                 self.goal = goals[0]
             if goals and (goals[0]["seat"] != "tray" or self._stand_tray(goals[0])):
-                self._plan_seat(goals[0], obs, joints, [g for g in goals[1:] if g["seat"] != "tray"]); return
+                self._plan_seat(goals[0], obs, joints, [g for g in goals[1:] if g["seat"] != "tray"], dets=dets); return
             if goals:
                 self.todo = ["planned"] * len(goals)
                 self.target = goals[0]["part"]
