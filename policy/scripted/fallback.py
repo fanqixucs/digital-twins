@@ -308,6 +308,9 @@ def _engage_goal(p, obs, joints, goal) -> None:
     near = min(same, key=lambda d: math.dist(d["xy"], det["xy"]), default=None)
     if near is not None and math.dist(near["xy"], det["xy"]) < REFIND:
         det = goal["part"] = near
+    elif seat != "tray" and any(g["seat"] == seat for g in p.done_goals):
+        p._say(f"fallback: no live detection for previously placed {goal['kind']} -> {seat}; skipping")
+        p.phase = "done"; return
     if not _may_carry(p, det, seat):
         p.phase = "done"; return
     fb["goal"], p.target, fb["seat"] = goal, det, seat

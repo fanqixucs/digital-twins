@@ -242,6 +242,23 @@ def test_fallback_never_takes_negated_kind():
     assert planner.plan_goals("Move the bolt to the tray and leave the nuts.", dets, FIX, evidence=Ev()) == []
 
 
+def test_fallback_does_not_retry_stale_detection_for_a_placed_goal(monkeypatch):
+    from unittest.mock import Mock
+
+    from policy.scripted import fallback, perception, policy
+
+    nut = scene("nut30")[0]
+    p = Mock(fb={}, done_goals=[{"kind": "nut", "seat": "hex_m30"}])
+    monkeypatch.setattr(policy, "_rgb", lambda image: None)
+    monkeypatch.setattr(perception, "detect_parts", lambda rgb, joints: [])
+
+    fallback._engage_goal(p, {"images": {"wrist": ""}}, np.zeros(6),
+                          {"kind": "nut", "seat": "hex_m30", "part": nut})
+
+    assert p.phase == "done"
+    p._plan_pick.assert_not_called()
+
+
 def test_track_nudged_part():
     """A missed grasp nudged the bolt off its start spot: the goal picture shows no change there any more, but the
     bolt is still the goal part (tracked from the earlier plan); a part far from any tracked spot is not."""
@@ -387,6 +404,28 @@ def test_vlm_cannot_bypass_shorter_bolt_guard():
     assert policy._check_vlm_goals(text, [decoy], []) is None
     assert policy._check_vlm_goals(text, [decoy], [wanted]) is None
     assert policy._check_vlm_goals(text, [{**wanted, "size": 24}], [wanted]) == [wanted]
+
+
+@pytest.mark.parametrize("grip, length, carry_yaw", [(0.12, 0.030, 0.3), (0.20, 0.030, 0.8), (0.12, 0.060, 0.8)])
+def test_tray_carry_keeps_yaw_only_for_a_short_bolt_with_a_marginal_grip(monkeypatch, grip, length, carry_yaw):
+    from unittest.mock import Mock
+
+    from policy.scripted import policy
+
+    tray = policy.ScriptedTray()
+    tray.fixture = (0.59, 0.01, 0.8)
+    tray.target = {"length": length}
+    tray.goal = {"seat": "tray", "kind": "bolt"}
+    tray.grasp_R = policy.ik.rot_topdown(0.3)
+    q = np.zeros(6)
+    tray.cmd = q
+    monkeypatch.setattr(policy, "_tool_yaw", lambda q: 0.3)
+    monkeypatch.setattr(policy.motion, "cart_path", lambda *args: [q])
+    move = Mock(return_value=[q])
+    monkeypatch.setattr(policy.motion, "move_to", move)
+
+    assert tray._plan_place(grip)
+    np.testing.assert_allclose(move.call_args.args[2], policy.ik.rot_topdown(carry_yaw))
 
 
 def test_vlm_cannot_place_bolt_through_washer_before_washer_release():

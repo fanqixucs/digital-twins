@@ -102,6 +102,34 @@ def test_closeup_soft_contrast_recovers_truncated_bolt():
     assert grasp_fn.call_args.args[0]["length"] == 0.122
 
 
+def test_closeup_recovers_full_bolt_when_local_threshold_only_sees_fragments():
+    import numpy as np
+
+    policy = Mock(fixture=(0.55, 0, 0))
+    fragment = {"xy": (0.55, -0.55), "length": 0.060, "axis_yaw": 0.8, "head_yaw": 0.8}
+    full = {"xy": (0.52, -0.52), "length": 0.125, "width": 0.046, "hole": 0.0, "cut": False,
+            "axis_yaw": 2.4, "head_yaw": -0.74}
+    run = HoleRun(policy, {"part": fragment, "seat": "bore_m30"})
+    run.look_q = np.zeros(6)
+
+    with patch("policy.scripted.skill_hole._rgb"), \
+         patch("policy.scripted.perception.detect_parts", side_effect=[[], [], [full]]), \
+         patch.object(run, "_grasp") as grasp:
+        run._look({}, np.zeros(6), 1.0)
+    grasp.assert_called_once_with(full)
+
+
+def test_laydown_reacquisition_rejects_compact_nuts_and_known_nut_fragments():
+    policy = Mock(fixture=(0.55, 0, 0))
+    bolt = {"xy": (0.57, -0.28), "length": 0.052, "width": 0.018, "hole": 0.0}
+    nut = {"xy": (0.55, -0.32), "length": 0.053, "width": 0.028, "hole": 0.0}
+    nut_fragment = {"xy": (0.65, -0.27), "length": 0.052, "width": 0.017, "hole": 0.0}
+    run = HoleRun(policy, {"part": bolt, "seat": "bore_m16", "known_nuts": [(0.63, -0.265)]})
+    run.lay_xy = bolt["xy"]
+
+    assert run._lay_candidates([nut, nut_fragment, bolt], 0.10) == [bolt]
+
+
 def test_carry_clears_fixture_rejects_low_tip_in_footprint():
     import numpy as np
     from policy.scripted.skill_hole import _carry_clears_fixture

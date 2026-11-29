@@ -426,7 +426,7 @@ class ScriptedTray(Policy):
         c, s = math.cos(fyaw), math.sin(fyaw)
         return fx + c * lx - s * ly, fy + s * lx + c * ly
 
-    def _plan_place(self) -> bool:
+    def _plan_place(self, grip: float) -> bool:
         fx, fy, fyaw = self.fixture
         tx, ty = self._tray_xy()
         if (self.n_goals or 1) > 1:             # several parts for the tray: one half each, so they don't stack
@@ -435,7 +435,9 @@ class ScriptedTray(Policy):
         yaw0 = _tool_yaw(self._last_q())
         small_washer = (self.goal and self.goal["seat"] == "tray" and self.goal["kind"] == "washer"
                         and planner.footprint(self.target) <= 0.052)
-        yaw = yaw0 if small_washer else _near(fyaw, yaw0)
+        thin_bolt_grip = (self.goal and self.goal["seat"] == "tray" and self.goal["kind"] == "bolt"
+                          and self.target["length"] < 0.035 and grip < 0.15)
+        yaw = yaw0 if small_washer or thin_bolt_grip else _near(fyaw, yaw0)
         R = ik.rot_topdown(yaw)
         q = self._last_q()
         up = motion.cart_path(q, list(geom.gripperframe(q)[:2, 3]) + [CARRY_Z], self.grasp_R)
@@ -465,9 +467,12 @@ class ScriptedTray(Policy):
 
     def _plan_seat(self, goal, obs, joints, goals=()) -> None:
         """Dispatch a planner goal to its seat skill, with the fallback's retry state."""
+        nuts = tuple(g["part"]["xy"] for g in (goal, *goals) if g["kind"] == "nut")
         if (goal := fallback.next_goal(self, goal, goals)) is None:
             return
         skill = skill_hole.run if self._stand_tray(goal) else self.SEAT_SKILLS.get(goal["seat"])
+        if nuts and goal["kind"] == "bolt" and goal["seat"] in planner.BORES:
+            goal = {**goal, "known_nuts": nuts}
         self.goal = self.fb_goal = goal
         if skill is not None:
             if skill(self, goal, obs, joints) is not False:
@@ -851,7 +856,7 @@ class ScriptedTray(Policy):
                         self.phase = "check_lift"
                         return
                 self._say(f"grasp ok (gripper {grip:.2f}); placing")
-                if not self._plan_place():
+                if not self._plan_place(grip):
                     self._say("place plan failed"); self.phase = "done"; return
                 self.todo.pop(0); self.attempts = 0; self.blocked = False; self.placed += 1
                 if self.todo:                         # e.g. "the bolt and the washer": back to the survey for the next one
