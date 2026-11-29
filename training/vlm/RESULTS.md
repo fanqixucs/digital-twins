@@ -14,7 +14,51 @@ washer before the bolt that goes through it). `refine` keeps Qwen's parts and se
 pocket from the goal-image evidence, or else from the measured size. Qwen-8B picks the right parts but says "M24"
 for most of them.
 
-## v2 (current): vetoes + 198 scenes + 32B comparison
+## v3 (current): prompt styles, measured on 234 scenes (integrate10 06be2f9 rule planner)
+
+The scene set now has 234 scenes. It adds the hunt types u02, u06, u07, u12, u14 and u28 (in `packs/`, from the
+hidden-2 hunt) and h20/h21. It drops the old h16/h17 swap scenes, which are the same tasks as h20/h21. All runs
+use the 8B model on an L40S with greedy decoding. Style flags go in `RC_VLM_STYLE` or `eval_planner.py --style`.
+
+| prompt style | Qwen alone | Qwen + seat refine | refine, fallback (hidden /126) |
+|---|---|---|---|
+| p0 original | 113 | 160 | 224 (118) |
+| p1 pose | 112 | 159 | 224 |
+| p2 pose + changes-first | 106 | 139 | 223 |
+| p3 pose + diff boxes | 124 | 161 | 224 |
+| p4 pose + measured guess | 146 | 179 | 224 |
+| p5 pose, no side views | 110 | 145 | 222 |
+| p6 pose, no survey image | 112 | 157 | 223 |
+| **p7 pose + guess + diff (shipped)** | **149** | **183** | **224 (118), 0 regressions** |
+
+The rule planner on integrate10 scores 224/234 by itself, with 118/126 on the hidden suite. Qwen in fallback mode is
+now lossless, with 0 regressions and 0 gains. Of the 10 misses, 7 come from perception: a goal part that was never
+detected (h01 s3, h17 s1/s3, h18 s1/s3/s5, x11 s5). The other 3 are h07 s3, h17 s5 and x10 s2, and Qwen also gets
+them wrong.
+
+What each style flag does and what it changed:
+
+- **pose:** each goal can carry "pose": "standing" with target T. Such a goal becomes goal["pose"]="standing", so the
+  policy's run_tray_standing fires. On standing-in-tray scenes, Qwen goes from 4/24 to 17/24 (20/24 with guess).
+- **guess:** the prompt lists our measured kind, size and pose for each part, e.g. "likely an M30 bolt, lying
+  (128 x 41 mm)". This is the largest gain, +34 for Qwen alone.
+- **diff:** red boxes are drawn on the goal views around the regions where GoalEvidence sees a change. This gives
+  +12 on its own and +3 on top of guess.
+- **changes:** Qwen writes a reasoning list before the goals. This was worse and slower, so it is not used.
+- **noside / nosurvey:** dropping the side views or the survey image lost accuracy, so both stay in.
+- **Decoding:** greedy. max_new_tokens is 220, or 400 when the changes list is on. p7 latency is a median of
+  2.4 s and a p90 of 3.6 s. The rare ~11 s replies were long pretty-printed JSON at the old 400-token cap.
+
+The two arbitration fixes in `contradicts()` that keep fallback lossless:
+
+- When the rule plan has a standing goal, a newly filled seat does not count as a contradiction. A bolt standing in
+  the tray hides the seats next to it in the views.
+- The "tray unchanged" test now samples 5 points along the 22 cm tray. The old single disc at the tray centre read
+  0.02 when parts sat near the tray's ends.
+
+Replies and table: `results/v3_replies_p7.json`, `results/v3_table_p7.md`.
+
+## v2: vetoes + 198 scenes + 32B comparison
 
 The scene set now has 198 scenes. The new ones are 6 seeds each of h16_washer_over_bore, h16_swap_bolt,
 h17_bolt_through_washer, h17_swap_bolt_ev, h18_washer_on_standing_bolt and eval/swap_pack h_swap_nut. They are in
@@ -150,7 +194,7 @@ one command:
 
     /tmp/rcv/bin/python training/vlm/eval_planner.py score \
         --scenes "/Users/emilijatashevska/Documents/Reality Check/runs/vlm-scenes-v1" \
-        --run /tmp/vlm-score --replies training/vlm/results/v2_replies_8b.json
+        --run /tmp/vlm-score --replies training/vlm/results/v3_replies_p7.json --style pose,guess,diff
 
 The table and per-scene `scores.json` go to `--run`. The per-scene rule plan is in `rule_plan`, the truth in
 `truth`, and the Qwen reply in `reply`.

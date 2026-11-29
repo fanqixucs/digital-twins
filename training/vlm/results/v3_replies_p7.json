@@ -1,0 +1,1178 @@
+{
+ "h01_m16_to_bore__s0": {
+  "name": "h01_m16_to_bore__s0",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"B16\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": []\n}\n```",
+  "secs": 2.203136682510376
+ },
+ "h01_m16_to_bore__s1": {
+  "name": "h01_m16_to_bore__s1",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P4\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"H24\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\",\n    \"P3\"\n  ]\n}",
+  "secs": 2.521352767944336
+ },
+ "h01_m16_to_bore__s2": {
+  "name": "h01_m16_to_bore__s2",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\"\n  ]\n}",
+  "secs": 2.259953498840332
+ },
+ "h01_m16_to_bore__s3": {
+  "name": "h01_m16_to_bore__s3",
+  "text": "{\n  \"goals\": [],\n  \"leave\": []\n}",
+  "secs": 0.7748031616210938
+ },
+ "h01_m16_to_bore__s4": {
+  "name": "h01_m16_to_bore__s4",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"B16\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.367940664291382
+ },
+ "h01_m16_to_bore__s5": {
+  "name": "h01_m16_to_bore__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"B16\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P3\",\n    \"P4\"\n  ]\n}",
+  "secs": 2.5456137657165527
+ },
+ "h02_m24_to_bore__s0": {
+  "name": "h02_m24_to_bore__s0",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.259004831314087
+ },
+ "h02_m24_to_bore__s1": {
+  "name": "h02_m24_to_bore__s1",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P4\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\",\n    \"P3\"\n  ]\n}",
+  "secs": 2.5384974479675293
+ },
+ "h02_m24_to_bore__s2": {
+  "name": "h02_m24_to_bore__s2",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P1\"\n  ]\n}\n```",
+  "secs": 2.37353515625
+ },
+ "h02_m24_to_bore__s3": {
+  "name": "h02_m24_to_bore__s3",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.265275239944458
+ },
+ "_meta": {
+  "gpu": "NVIDIA L40S",
+  "load_s": 12.586000204086304,
+  "warm_s": 1.5458898544311523,
+  "n": 234
+ },
+ "h02_m24_to_bore__s4": {
+  "name": "h02_m24_to_bore__s4",
+  "text": "```json\n{\n  \"goals\": [],\n  \"leave\": [\"P1\", \"P2\"]\n}\n```",
+  "secs": 1.1199395656585693
+ },
+ "h02_m24_to_bore__s5": {
+  "name": "h02_m24_to_bore__s5",
+  "text": "```json\n{\n  \"goals\": [],\n  \"leave\": [\"P1\", \"P3\", \"P4\"]\n}\n```",
+  "secs": 1.2233624458312988
+ },
+ "h03_m30_to_bore__s0": {
+  "name": "h03_m30_to_bore__s0",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M30\",\n      \"target\": \"B30\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2568016052246094
+ },
+ "h03_m30_to_bore__s1": {
+  "name": "h03_m30_to_bore__s1",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P4\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\",\n    \"P3\"\n  ]\n}",
+  "secs": 2.541769027709961
+ },
+ "h03_m30_to_bore__s2": {
+  "name": "h03_m30_to_bore__s2",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M30\",\n      \"target\": \"B30\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2784342765808105
+ },
+ "h03_m30_to_bore__s3": {
+  "name": "h03_m30_to_bore__s3",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M30\",\n      \"target\": \"B30\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2680246829986572
+ },
+ "h03_m30_to_bore__s4": {
+  "name": "h03_m30_to_bore__s4",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M30\",\n      \"target\": \"B30\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.3779542446136475
+ },
+ "h03_m30_to_bore__s5": {
+  "name": "h03_m30_to_bore__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M30\",\n      \"target\": \"B30\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\",\n    \"P3\",\n    \"P4\"\n  ]\n}",
+  "secs": 2.5505568981170654
+ },
+ "h04_nut_m24_to_pocket__s0": {
+  "name": "h04_nut_m24_to_pocket__s0",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"B16\",\n    \"B24\",\n    \"B30\",\n    \"H24\",\n    \"H36\",\n    \"T\"\n  ]\n}",
+  "secs": 3.0461432933807373
+ },
+ "h04_nut_m24_to_pocket__s1": {
+  "name": "h04_nut_m24_to_pocket__s1",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P4\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"H24\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\",\n    \"P3\"\n  ]\n}",
+  "secs": 2.5472769737243652
+ },
+ "h04_nut_m24_to_pocket__s2": {
+  "name": "h04_nut_m24_to_pocket__s2",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2688355445861816
+ },
+ "h04_nut_m24_to_pocket__s3": {
+  "name": "h04_nut_m24_to_pocket__s3",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.269603967666626
+ },
+ "h04_nut_m24_to_pocket__s4": {
+  "name": "h04_nut_m24_to_pocket__s4",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"H24\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2658932209014893
+ },
+ "h04_nut_m24_to_pocket__s5": {
+  "name": "h04_nut_m24_to_pocket__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"H24\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\",\n    \"P3\",\n    \"P4\"\n  ]\n}",
+  "secs": 2.547407865524292
+ },
+ "h05_nut_m30_to_pocket__s0": {
+  "name": "h05_nut_m30_to_pocket__s0",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.267639636993408
+ },
+ "h05_nut_m30_to_pocket__s1": {
+  "name": "h05_nut_m30_to_pocket__s1",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P3\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"H24\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\",\n    \"P4\"\n  ]\n}\n```",
+  "secs": 2.663158655166626
+ },
+ "h05_nut_m30_to_pocket__s2": {
+  "name": "h05_nut_m30_to_pocket__s2",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\"\n  ]\n}",
+  "secs": 2.268286943435669
+ },
+ "h05_nut_m30_to_pocket__s3": {
+  "name": "h05_nut_m30_to_pocket__s3",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.264448642730713
+ },
+ "h05_nut_m30_to_pocket__s4": {
+  "name": "h05_nut_m30_to_pocket__s4",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.376835346221924
+ },
+ "h05_nut_m30_to_pocket__s5": {
+  "name": "h05_nut_m30_to_pocket__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P3\",\n    \"P4\"\n  ]\n}",
+  "secs": 2.553089141845703
+ },
+ "h06_nut_m36_to_pocket__s0": {
+  "name": "h06_nut_m36_to_pocket__s0",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"B16\",\n    \"B24\",\n    \"B30\",\n    \"H24\",\n    \"H30\",\n    \"T\"\n  ]\n}",
+  "secs": 3.0450117588043213
+ },
+ "h06_nut_m36_to_pocket__s1": {
+  "name": "h06_nut_m36_to_pocket__s1",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P4\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\",\n    \"P3\"\n  ]\n}",
+  "secs": 2.552480459213257
+ },
+ "h06_nut_m36_to_pocket__s2": {
+  "name": "h06_nut_m36_to_pocket__s2",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\"\n  ]\n}",
+  "secs": 2.2656331062316895
+ },
+ "h06_nut_m36_to_pocket__s3": {
+  "name": "h06_nut_m36_to_pocket__s3",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"B16\",\n    \"B24\",\n    \"B30\",\n    \"H24\",\n    \"H30\",\n    \"T\"\n  ]\n}",
+  "secs": 3.0555267333984375
+ },
+ "h06_nut_m36_to_pocket__s4": {
+  "name": "h06_nut_m36_to_pocket__s4",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\"\n  ]\n}",
+  "secs": 2.2666449546813965
+ },
+ "h06_nut_m36_to_pocket__s5": {
+  "name": "h06_nut_m36_to_pocket__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P4\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\",\n    \"P3\"\n  ]\n}",
+  "secs": 2.544800281524658
+ },
+ "h07_bolt_then_nut__s0": {
+  "name": "h07_bolt_then_nut__s0",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 3.4796175956726074
+ },
+ "h07_bolt_then_nut__s1": {
+  "name": "h07_bolt_then_nut__s1",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\",\n    \"P1\"\n  ]\n}",
+  "secs": 3.5990476608276367
+ },
+ "h07_bolt_then_nut__s2": {
+  "name": "h07_bolt_then_nut__s2",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 3.4697155952453613
+ },
+ "h07_bolt_then_nut__s3": {
+  "name": "h07_bolt_then_nut__s3",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"H24\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 3.475233316421509
+ },
+ "h07_bolt_then_nut__s4": {
+  "name": "h07_bolt_then_nut__s4",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\"\n  ]\n}\n```",
+  "secs": 3.726363182067871
+ },
+ "h07_bolt_then_nut__s5": {
+  "name": "h07_bolt_then_nut__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    },\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\"\n  ]\n}",
+  "secs": 3.611812114715576
+ },
+ "h08_nut_then_bolt__s0": {
+  "name": "h08_nut_then_bolt__s0",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H30\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"H24\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\"\n  ]\n}",
+  "secs": 3.6166374683380127
+ },
+ "h08_nut_then_bolt__s1": {
+  "name": "h08_nut_then_bolt__s1",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"H24\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"bolt\",\n      \"size\": \"M30\",\n      \"target\": \"B30\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\"\n  ]\n}",
+  "secs": 3.601990222930908
+ },
+ "h08_nut_then_bolt__s2": {
+  "name": "h08_nut_then_bolt__s2",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"H24\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M30\",\n      \"target\": \"B30\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\"\n  ]\n}",
+  "secs": 3.609257221221924
+ },
+ "h08_nut_then_bolt__s3": {
+  "name": "h08_nut_then_bolt__s3",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H30\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"bolt\",\n      \"size\": \"M30\",\n      \"target\": \"B30\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\"\n  ]\n}",
+  "secs": 3.612791061401367
+ },
+ "h08_nut_then_bolt__s4": {
+  "name": "h08_nut_then_bolt__s4",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"H24\",\n      \"pose\": \"standing\"\n    },\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"B16\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\"\n  ]\n}",
+  "secs": 3.6221108436584473
+ },
+ "h08_nut_then_bolt__s5": {
+  "name": "h08_nut_then_bolt__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"H24\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\"\n  ]\n}",
+  "secs": 3.6123969554901123
+ },
+ "h09_washers_to_tray__s0": {
+  "name": "h09_washers_to_tray__s0",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.3266475200653076
+ },
+ "h09_washers_to_tray__s1": {
+  "name": "h09_washers_to_tray__s1",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P3\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 3.4752302169799805
+ },
+ "h09_washers_to_tray__s2": {
+  "name": "h09_washers_to_tray__s2",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"clutter\",\n      \"size\": \"M12-M20\",\n      \"target\": \"on P2\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P3\"\n  ]\n}",
+  "secs": 3.533590316772461
+ },
+ "h09_washers_to_tray__s3": {
+  "name": "h09_washers_to_tray__s3",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\"\n  ]\n}",
+  "secs": 3.4924702644348145
+ },
+ "h09_washers_to_tray__s4": {
+  "name": "h09_washers_to_tray__s4",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\",\n    \"P3\"\n  ]\n}\n```",
+  "secs": 2.4657464027404785
+ },
+ "h09_washers_to_tray__s5": {
+  "name": "h09_washers_to_tray__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P3\",\n    \"P4\"\n  ]\n}",
+  "secs": 3.5131337642669678
+ },
+ "h10_larger_bolt_to_bore__s0": {
+  "name": "h10_larger_bolt_to_bore__s0",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M30\",\n      \"target\": \"B30\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2794792652130127
+ },
+ "h10_larger_bolt_to_bore__s1": {
+  "name": "h10_larger_bolt_to_bore__s1",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P1\"\n  ]\n}\n```",
+  "secs": 2.3818321228027344
+ },
+ "h10_larger_bolt_to_bore__s2": {
+  "name": "h10_larger_bolt_to_bore__s2",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M30\",\n      \"target\": \"B30\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2823944091796875
+ },
+ "h10_larger_bolt_to_bore__s3": {
+  "name": "h10_larger_bolt_to_bore__s3",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"bolt\",\n      \"size\": \"M30\",\n      \"target\": \"B30\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P1\"\n  ]\n}",
+  "secs": 2.2757017612457275
+ },
+ "h10_larger_bolt_to_bore__s4": {
+  "name": "h10_larger_bolt_to_bore__s4",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M30\",\n      \"target\": \"B30\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2709226608276367
+ },
+ "h10_larger_bolt_to_bore__s5": {
+  "name": "h10_larger_bolt_to_bore__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M30\",\n      \"target\": \"B30\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2616167068481445
+ },
+ "h11_smaller_bolt_to_tray__s0": {
+  "name": "h11_smaller_bolt_to_tray__s0",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\"\n  ]\n}",
+  "secs": 2.2209584712982178
+ },
+ "h11_smaller_bolt_to_tray__s1": {
+  "name": "h11_smaller_bolt_to_tray__s1",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.3226897716522217
+ },
+ "h11_smaller_bolt_to_tray__s2": {
+  "name": "h11_smaller_bolt_to_tray__s2",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M30\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.324326515197754
+ },
+ "h11_smaller_bolt_to_tray__s3": {
+  "name": "h11_smaller_bolt_to_tray__s3",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.3252816200256348
+ },
+ "h11_smaller_bolt_to_tray__s4": {
+  "name": "h11_smaller_bolt_to_tray__s4",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\"\n  ]\n}\n```",
+  "secs": 2.332951545715332
+ },
+ "h11_smaller_bolt_to_tray__s5": {
+  "name": "h11_smaller_bolt_to_tray__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\",\n    \"P3\"\n  ]\n}",
+  "secs": 2.3553593158721924
+ },
+ "h12_smaller_nut_to_pocket__s0": {
+  "name": "h12_smaller_nut_to_pocket__s0",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.3923652172088623
+ },
+ "h12_smaller_nut_to_pocket__s1": {
+  "name": "h12_smaller_nut_to_pocket__s1",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\",\n    \"P3\"\n  ]\n}",
+  "secs": 2.40775203704834
+ },
+ "h12_smaller_nut_to_pocket__s2": {
+  "name": "h12_smaller_nut_to_pocket__s2",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\",\n    \"P3\"\n  ]\n}",
+  "secs": 2.41957688331604
+ },
+ "h12_smaller_nut_to_pocket__s3": {
+  "name": "h12_smaller_nut_to_pocket__s3",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"H24\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\"\n  ]\n}",
+  "secs": 2.2651150226593018
+ },
+ "h12_smaller_nut_to_pocket__s4": {
+  "name": "h12_smaller_nut_to_pocket__s4",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H24\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.3907768726348877
+ },
+ "h12_smaller_nut_to_pocket__s5": {
+  "name": "h12_smaller_nut_to_pocket__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P3\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"H24\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\",\n    \"P4\"\n  ]\n}",
+  "secs": 2.554185390472412
+ },
+ "h13_bolt_cluttered_to_tray__s0": {
+  "name": "h13_bolt_cluttered_to_tray__s0",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": []\n}\n```",
+  "secs": 2.13796329498291
+ },
+ "h13_bolt_cluttered_to_tray__s1": {
+  "name": "h13_bolt_cluttered_to_tray__s1",
+  "text": "```json\n{\n  \"goals\": [],\n  \"leave\": [\"P1\", \"P2\", \"P3\", \"P4\", \"P5\"]\n}\n```",
+  "secs": 1.4553263187408447
+ },
+ "h13_bolt_cluttered_to_tray__s2": {
+  "name": "h13_bolt_cluttered_to_tray__s2",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.3335824012756348
+ },
+ "h13_bolt_cluttered_to_tray__s3": {
+  "name": "h13_bolt_cluttered_to_tray__s3",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"B16\",\n    \"B24\",\n    \"B30\",\n    \"H24\",\n    \"H30\",\n    \"H36\"\n  ]\n}\n```",
+  "secs": 3.163640260696411
+ },
+ "h13_bolt_cluttered_to_tray__s4": {
+  "name": "h13_bolt_cluttered_to_tray__s4",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.3374216556549072
+ },
+ "h13_bolt_cluttered_to_tray__s5": {
+  "name": "h13_bolt_cluttered_to_tray__s5",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P4\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\",\n    \"P3\"\n  ]\n}\n```",
+  "secs": 2.60030460357666
+ },
+ "h14_bolt_standing_in_tray__s0": {
+  "name": "h14_bolt_standing_in_tray__s0",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M30\",\n      \"target\": \"T\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": []\n}\n```",
+  "secs": 2.134427547454834
+ },
+ "h14_bolt_standing_in_tray__s1": {
+  "name": "h14_bolt_standing_in_tray__s1",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P4\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"T\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\",\n    \"P3\"\n  ]\n}\n```",
+  "secs": 2.606306791305542
+ },
+ "h14_bolt_standing_in_tray__s2": {
+  "name": "h14_bolt_standing_in_tray__s2",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M30\",\n      \"target\": \"T\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.21722412109375
+ },
+ "h14_bolt_standing_in_tray__s3": {
+  "name": "h14_bolt_standing_in_tray__s3",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"T\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": []\n}\n```",
+  "secs": 2.1272106170654297
+ },
+ "h14_bolt_standing_in_tray__s4": {
+  "name": "h14_bolt_standing_in_tray__s4",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"T\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.329824686050415
+ },
+ "h14_bolt_standing_in_tray__s5": {
+  "name": "h14_bolt_standing_in_tray__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M30\",\n      \"target\": \"T\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\",\n    \"P3\",\n    \"P4\"\n  ]\n}",
+  "secs": 2.502833366394043
+ },
+ "h15_washer_and_bolt_to_tray__s0": {
+  "name": "h15_washer_and_bolt_to_tray__s0",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"B30\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"B16\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 3.5899038314819336
+ },
+ "h15_washer_and_bolt_to_tray__s1": {
+  "name": "h15_washer_and_bolt_to_tray__s1",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P3\"\n  ]\n}\n```",
+  "secs": 3.470898389816284
+ },
+ "h15_washer_and_bolt_to_tray__s2": {
+  "name": "h15_washer_and_bolt_to_tray__s2",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"washer\",\n      \"size\": \"M36\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P3\"\n  ]\n}\n```",
+  "secs": 3.477213144302368
+ },
+ "h15_washer_and_bolt_to_tray__s3": {
+  "name": "h15_washer_and_bolt_to_tray__s3",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    },\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"on P2\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\"\n  ]\n}\n```",
+  "secs": 3.7224316596984863
+ },
+ "h15_washer_and_bolt_to_tray__s4": {
+  "name": "h15_washer_and_bolt_to_tray__s4",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"B16\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P3\"\n  ]\n}\n```",
+  "secs": 3.5368189811706543
+ },
+ "h15_washer_and_bolt_to_tray__s5": {
+  "name": "h15_washer_and_bolt_to_tray__s5",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P3\",\n    \"P4\"\n  ]\n}\n```",
+  "secs": 3.6177902221679688
+ },
+ "h16_washer_over_bore__s0": {
+  "name": "h16_washer_over_bore__s0",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"B30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.270294666290283
+ },
+ "h16_washer_over_bore__s1": {
+  "name": "h16_washer_over_bore__s1",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"B24\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2769482135772705
+ },
+ "h16_washer_over_bore__s2": {
+  "name": "h16_washer_over_bore__s2",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"B16\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2766849994659424
+ },
+ "h16_washer_over_bore__s3": {
+  "name": "h16_washer_over_bore__s3",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M20\",\n      \"target\": \"B16\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\",\n    \"P3\",\n    \"P4\",\n    \"P5\",\n    \"P6\",\n    \"P7\",\n    \"P8\",\n    \"P9\",\n    \"P10\",\n    \"P11\",\n    \"P12\",\n    \"P13\",\n    \"P14\",\n    \"P15\",\n    \"P16\",\n    \"P17\",\n    \"P18\",\n    \"P19\",\n    \"P20\",\n    \"P21\",\n    \"P22\",\n    \"P23\",\n    \"P24\",\n    \"P25\",\n    \"P26\",\n    \"P27\",\n    \"P28\",\n    \"P29\",\n    \"P30\",\n    \"P31\",\n    \"P32\",\n    \"P33\",\n    \"P34\",\n    \"P35\",\n    \"P36\",\n    \"P37\",\n    \"P38\",\n    \"P39\",\n    \"P40\",\n    \"P41\",\n    \"P42\",\n    \"P43\",\n    \"P44\",\n    \"P45\",\n    \"P46\",\n    \"P47\",\n    \"P48\",\n    \"P49\",\n    \"P50\",\n    \"P51\",\n    \"P52\",\n    \"P53\",\n    \"P54\",\n    \"P55\",\n    \"P56\",\n    \"P57\",\n    \"P58\",\n    \"P59\",\n",
+  "secs": 11.38359785079956
+ },
+ "h16_washer_over_bore__s4": {
+  "name": "h16_washer_over_bore__s4",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"B30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.387490749359131
+ },
+ "h16_washer_over_bore__s5": {
+  "name": "h16_washer_over_bore__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"H24\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\",\n    \"P3\"\n  ]\n}",
+  "secs": 2.4061684608459473
+ },
+ "h17_bolt_through_washer__s0": {
+  "name": "h17_bolt_through_washer__s0",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"B30\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M30\",\n      \"target\": \"B30\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 4.68929123878479
+ },
+ "h17_bolt_through_washer__s1": {
+  "name": "h17_bolt_through_washer__s1",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M30\",\n      \"target\": \"B30\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P3\",\n    \"P4\"\n  ]\n}",
+  "secs": 3.6194281578063965
+ },
+ "h17_bolt_through_washer__s2": {
+  "name": "h17_bolt_through_washer__s2",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M20\",\n      \"target\": \"B30\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B30\",\n      \"pose\": \"standing\",\n      \"through\": \"P1\"\n    }\n  ],\n  \"leave\": [\n    \"P3\"\n  ]\n}",
+  "secs": 3.7046141624450684
+ },
+ "h17_bolt_through_washer__s3": {
+  "name": "h17_bolt_through_washer__s3",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M20\",\n      \"target\": \"B24\",\n      \"pose\": \"through\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.376160144805908
+ },
+ "h17_bolt_through_washer__s4": {
+  "name": "h17_bolt_through_washer__s4",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P3\",\n      \"kind\": \"washer\",\n      \"size\": \"M36\",\n      \"target\": \"B30\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"B30\",\n      \"pose\": \"through\",\n      \"through\": \"P3\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 3.701586961746216
+ },
+ "h17_bolt_through_washer__s5": {
+  "name": "h17_bolt_through_washer__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"washer\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M30\",\n      \"target\": \"B30\",\n      \"pose\": \"standing\",\n      \"through\": \"P2\"\n    }\n  ],\n  \"leave\": [\n    \"P3\",\n    \"P4\"\n  ]\n}",
+  "secs": 3.837707042694092
+ },
+ "h18_washer_on_standing_bolt__s0": {
+  "name": "h18_washer_on_standing_bolt__s0",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"washer\",\n      \"size\": \"M20\",\n      \"target\": \"on P1\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\"\n  ]\n}\n```",
+  "secs": 2.3891191482543945
+ },
+ "h18_washer_on_standing_bolt__s1": {
+  "name": "h18_washer_on_standing_bolt__s1",
+  "text": "{\n  \"goals\": [],\n  \"leave\": [\"P1\", \"P2\", \"P3\"]\n}",
+  "secs": 1.131232500076294
+ },
+ "h18_washer_on_standing_bolt__s2": {
+  "name": "h18_washer_on_standing_bolt__s2",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"washer\",\n      \"size\": \"M24\",\n      \"target\": \"on P1\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P3\"\n  ]\n}",
+  "secs": 2.280809164047241
+ },
+ "h18_washer_on_standing_bolt__s3": {
+  "name": "h18_washer_on_standing_bolt__s3",
+  "text": "{\n  \"goals\": [],\n  \"leave\": [\"P1\"]\n}",
+  "secs": 0.9074921607971191
+ },
+ "h18_washer_on_standing_bolt__s4": {
+  "name": "h18_washer_on_standing_bolt__s4",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P3\",\n      \"kind\": \"washer\",\n      \"size\": \"M36\",\n      \"target\": \"on P1\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.387416124343872
+ },
+ "h18_washer_on_standing_bolt__s5": {
+  "name": "h18_washer_on_standing_bolt__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"B16\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\",\n    \"P3\"\n  ]\n}",
+  "secs": 2.4074926376342773
+ },
+ "h20_swap_bolt__s0": {
+  "name": "h20_swap_bolt__s0",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"B30\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2755391597747803
+ },
+ "h20_swap_bolt__s1": {
+  "name": "h20_swap_bolt__s1",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.271629571914673
+ },
+ "h20_swap_bolt__s2": {
+  "name": "h20_swap_bolt__s2",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M30\",\n      \"target\": \"B30\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2808001041412354
+ },
+ "h20_swap_bolt__s3": {
+  "name": "h20_swap_bolt__s3",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2733962535858154
+ },
+ "h20_swap_bolt__s4": {
+  "name": "h20_swap_bolt__s4",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"B16\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2772016525268555
+ },
+ "h20_swap_bolt__s5": {
+  "name": "h20_swap_bolt__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.267014265060425
+ },
+ "h21_swap_bolt_ev__s0": {
+  "name": "h21_swap_bolt_ev__s0",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"B30\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.3875515460968018
+ },
+ "h21_swap_bolt_ev__s1": {
+  "name": "h21_swap_bolt_ev__s1",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.272723913192749
+ },
+ "h21_swap_bolt_ev__s2": {
+  "name": "h21_swap_bolt_ev__s2",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P1\"\n  ]\n}",
+  "secs": 2.2796883583068848
+ },
+ "h21_swap_bolt_ev__s3": {
+  "name": "h21_swap_bolt_ev__s3",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.271899700164795
+ },
+ "h21_swap_bolt_ev__s4": {
+  "name": "h21_swap_bolt_ev__s4",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"B16\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2784769535064697
+ },
+ "h21_swap_bolt_ev__s5": {
+  "name": "h21_swap_bolt_ev__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.275122880935669
+ },
+ "h_swap_nut__s0": {
+  "name": "h_swap_nut__s0",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"B16\",\n    \"B24\",\n    \"B30\",\n    \"H24\",\n    \"H36\",\n    \"T\"\n  ]\n}",
+  "secs": 3.0651111602783203
+ },
+ "h_swap_nut__s1": {
+  "name": "h_swap_nut__s1",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P4\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"H24\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\",\n    \"P3\"\n  ]\n}",
+  "secs": 2.548980712890625
+ },
+ "h_swap_nut__s2": {
+  "name": "h_swap_nut__s2",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.282336950302124
+ },
+ "h_swap_nut__s3": {
+  "name": "h_swap_nut__s3",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"B16\",\n    \"B24\",\n    \"B30\",\n    \"H24\",\n    \"H36\",\n    \"T\"\n  ]\n}",
+  "secs": 3.0666027069091797
+ },
+ "h_swap_nut__s4": {
+  "name": "h_swap_nut__s4",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"H30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.382197856903076
+ },
+ "h_swap_nut__s5": {
+  "name": "h_swap_nut__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"H30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\",\n    \"P3\",\n    \"P4\"\n  ]\n}",
+  "secs": 2.550999402999878
+ },
+ "u02_bolt_m24_leaning_to_tray__s0": {
+  "name": "u02_bolt_m24_leaning_to_tray__s0",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": []\n}\n```",
+  "secs": 2.131117582321167
+ },
+ "u02_bolt_m24_leaning_to_tray__s1": {
+  "name": "u02_bolt_m24_leaning_to_tray__s1",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\"\n  ]\n}\n```",
+  "secs": 2.335449457168579
+ },
+ "u02_bolt_m24_leaning_to_tray__s2": {
+  "name": "u02_bolt_m24_leaning_to_tray__s2",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": []\n}\n```",
+  "secs": 2.135984420776367
+ },
+ "u02_bolt_m24_leaning_to_tray__s3": {
+  "name": "u02_bolt_m24_leaning_to_tray__s3",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"B16\",\n    \"B24\",\n    \"B30\",\n    \"H24\",\n    \"H30\",\n    \"H36\"\n  ]\n}\n```",
+  "secs": 3.1714026927948
+ },
+ "u02_bolt_m24_leaning_to_tray__s4": {
+  "name": "u02_bolt_m24_leaning_to_tray__s4",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": []\n}\n```",
+  "secs": 2.136183500289917
+ },
+ "u02_bolt_m24_leaning_to_tray__s5": {
+  "name": "u02_bolt_m24_leaning_to_tray__s5",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\"\n  ]\n}\n```",
+  "secs": 2.335688352584839
+ },
+ "u06_m16_standing_in_tray__s0": {
+  "name": "u06_m16_standing_in_tray__s0",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"T\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P1\"\n  ]\n}",
+  "secs": 2.216245412826538
+ },
+ "u06_m16_standing_in_tray__s1": {
+  "name": "u06_m16_standing_in_tray__s1",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"T\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P1\"\n  ]\n}\n```",
+  "secs": 2.323720932006836
+ },
+ "u06_m16_standing_in_tray__s2": {
+  "name": "u06_m16_standing_in_tray__s2",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"T\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"B16\",\n    \"B24\",\n    \"B30\",\n    \"H24\",\n    \"H36\",\n    \"P2\"\n  ]\n}\n```",
+  "secs": 3.1485371589660645
+ },
+ "u06_m16_standing_in_tray__s3": {
+  "name": "u06_m16_standing_in_tray__s3",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M36\",\n      \"target\": \"T\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2076416015625
+ },
+ "u06_m16_standing_in_tray__s4": {
+  "name": "u06_m16_standing_in_tray__s4",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"T\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.205658197402954
+ },
+ "u06_m16_standing_in_tray__s5": {
+  "name": "u06_m16_standing_in_tray__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"T\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.216526985168457
+ },
+ "u07_m24_standing_in_tray__s0": {
+  "name": "u07_m24_standing_in_tray__s0",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"T\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"B16\",\n    \"B24\",\n    \"B30\",\n    \"H24\",\n    \"H30\",\n    \"H36\"\n  ]\n}\n```",
+  "secs": 3.1600430011749268
+ },
+ "u07_m24_standing_in_tray__s1": {
+  "name": "u07_m24_standing_in_tray__s1",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"T\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\",\n    \"P3\"\n  ]\n}",
+  "secs": 2.359402656555176
+ },
+ "u07_m24_standing_in_tray__s2": {
+  "name": "u07_m24_standing_in_tray__s2",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"T\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": []\n}\n```",
+  "secs": 2.1214029788970947
+ },
+ "u07_m24_standing_in_tray__s3": {
+  "name": "u07_m24_standing_in_tray__s3",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"T\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"B16\",\n    \"B24\",\n    \"B30\",\n    \"H24\",\n    \"H30\",\n    \"H36\"\n  ]\n}\n```",
+  "secs": 3.16316556930542
+ },
+ "u07_m24_standing_in_tray__s4": {
+  "name": "u07_m24_standing_in_tray__s4",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"T\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": []\n}\n```",
+  "secs": 2.126133918762207
+ },
+ "u07_m24_standing_in_tray__s5": {
+  "name": "u07_m24_standing_in_tray__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"T\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P1\"\n  ]\n}",
+  "secs": 2.2166409492492676
+ },
+ "u12_m20_washer_over_bore_m16__s0": {
+  "name": "u12_m20_washer_over_bore_m16__s0",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M20\",\n      \"target\": \"B24\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.3763363361358643
+ },
+ "u12_m20_washer_over_bore_m16__s1": {
+  "name": "u12_m20_washer_over_bore_m16__s1",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"washer\",\n      \"size\": \"M20\",\n      \"target\": \"B24\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\"\n  ]\n}\n```",
+  "secs": 2.3886210918426514
+ },
+ "u12_m20_washer_over_bore_m16__s2": {
+  "name": "u12_m20_washer_over_bore_m16__s2",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M20\",\n      \"target\": \"B16\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"B24\",\n    \"B30\",\n    \"H24\",\n    \"H36\",\n    \"T\"\n  ]\n}",
+  "secs": 2.8841257095336914
+ },
+ "u12_m20_washer_over_bore_m16__s3": {
+  "name": "u12_m20_washer_over_bore_m16__s3",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M20\",\n      \"target\": \"B24\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.3799712657928467
+ },
+ "u12_m20_washer_over_bore_m16__s4": {
+  "name": "u12_m20_washer_over_bore_m16__s4",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"B30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.3728954792022705
+ },
+ "u12_m20_washer_over_bore_m16__s5": {
+  "name": "u12_m20_washer_over_bore_m16__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"B30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2744033336639404
+ },
+ "u14_m20_washer_on_standing_m16__s0": {
+  "name": "u14_m20_washer_on_standing_m16__s0",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M20\",\n      \"target\": \"on P2\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.272400140762329
+ },
+ "u14_m20_washer_on_standing_m16__s1": {
+  "name": "u14_m20_washer_on_standing_m16__s1",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M20\",\n      \"target\": \"on P2\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.5194146633148193
+ },
+ "u14_m20_washer_on_standing_m16__s2": {
+  "name": "u14_m20_washer_on_standing_m16__s2",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M20\",\n      \"target\": \"on P2\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.263486862182617
+ },
+ "u14_m20_washer_on_standing_m16__s3": {
+  "name": "u14_m20_washer_on_standing_m16__s3",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.27898907661438
+ },
+ "u14_m20_washer_on_standing_m16__s4": {
+  "name": "u14_m20_washer_on_standing_m16__s4",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M24\",\n      \"target\": \"on P2\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.381129503250122
+ },
+ "u14_m20_washer_on_standing_m16__s5": {
+  "name": "u14_m20_washer_on_standing_m16__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M24\",\n      \"target\": \"on P2\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2797067165374756
+ },
+ "u28_ordered_nut_standing__s0": {
+  "name": "u28_ordered_nut_standing__s0",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H30\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.3799796104431152
+ },
+ "u28_ordered_nut_standing__s1": {
+  "name": "u28_ordered_nut_standing__s1",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"T\",\n      \"pose\": \"standing\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"H24\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 3.4246327877044678
+ },
+ "u28_ordered_nut_standing__s2": {
+  "name": "u28_ordered_nut_standing__s2",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"T\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\"\n  ]\n}\n```",
+  "secs": 3.6123533248901367
+ },
+ "u28_ordered_nut_standing__s3": {
+  "name": "u28_ordered_nut_standing__s3",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"T\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\"\n  ]\n}",
+  "secs": 3.5140528678894043
+ },
+ "u28_ordered_nut_standing__s4": {
+  "name": "u28_ordered_nut_standing__s4",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"bolt\",\n      \"size\": \"M30\",\n      \"target\": \"T\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P3\"\n  ]\n}",
+  "secs": 3.364938735961914
+ },
+ "u28_ordered_nut_standing__s5": {
+  "name": "u28_ordered_nut_standing__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\"\n  ]\n}",
+  "secs": 3.50777268409729
+ },
+ "x01_washer_over_bore__s0": {
+  "name": "x01_washer_over_bore__s0",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"B30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.3809797763824463
+ },
+ "x01_washer_over_bore__s1": {
+  "name": "x01_washer_over_bore__s1",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P3\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"B30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\"\n  ]\n}",
+  "secs": 2.4168760776519775
+ },
+ "x01_washer_over_bore__s2": {
+  "name": "x01_washer_over_bore__s2",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"B30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2699429988861084
+ },
+ "x01_washer_over_bore__s3": {
+  "name": "x01_washer_over_bore__s3",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"B30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\"\n  ]\n}",
+  "secs": 2.2755417823791504
+ },
+ "x01_washer_over_bore__s4": {
+  "name": "x01_washer_over_bore__s4",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"B30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.275787115097046
+ },
+ "x01_washer_over_bore__s5": {
+  "name": "x01_washer_over_bore__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"B30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P3\"\n  ]\n}",
+  "secs": 2.4104199409484863
+ },
+ "x02_bolt_through_washer__s0": {
+  "name": "x02_bolt_through_washer__s0",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"B30\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"H24\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\"\n  ]\n}\n```",
+  "secs": 3.7205355167388916
+ },
+ "x02_bolt_through_washer__s1": {
+  "name": "x02_bolt_through_washer__s1",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"B30\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P3\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H30\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"B16\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\",\n    \"P3\",\n    \"P1\"\n  ]\n}",
+  "secs": 4.967520475387573
+ },
+ "x02_bolt_through_washer__s2": {
+  "name": "x02_bolt_through_washer__s2",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"B30\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\"\n  ]\n}",
+  "secs": 3.6198935508728027
+ },
+ "x02_bolt_through_washer__s3": {
+  "name": "x02_bolt_through_washer__s3",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"B30\",\n      \"pose\": \"through:P2\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\"\n  ]\n}",
+  "secs": 3.676394462585449
+ },
+ "x02_bolt_through_washer__s4": {
+  "name": "x02_bolt_through_washer__s4",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"B30\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\"\n  ]\n}\n```",
+  "secs": 3.723747968673706
+ },
+ "x02_bolt_through_washer__s5": {
+  "name": "x02_bolt_through_washer__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"B30\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"H24\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P3\"\n  ]\n}",
+  "secs": 3.48041033744812
+ },
+ "x03_m24_bolt_to_big_bore__s0": {
+  "name": "x03_m24_bolt_to_big_bore__s0",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B30\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.270841360092163
+ },
+ "x03_m24_bolt_to_big_bore__s1": {
+  "name": "x03_m24_bolt_to_big_bore__s1",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\"\n  ]\n}",
+  "secs": 2.2756738662719727
+ },
+ "x03_m24_bolt_to_big_bore__s2": {
+  "name": "x03_m24_bolt_to_big_bore__s2",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2724599838256836
+ },
+ "x03_m24_bolt_to_big_bore__s3": {
+  "name": "x03_m24_bolt_to_big_bore__s3",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P1\"\n  ]\n}",
+  "secs": 2.2792534828186035
+ },
+ "x03_m24_bolt_to_big_bore__s4": {
+  "name": "x03_m24_bolt_to_big_bore__s4",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2790958881378174
+ },
+ "x03_m24_bolt_to_big_bore__s5": {
+  "name": "x03_m24_bolt_to_big_bore__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2661702632904053
+ },
+ "x04_small_nut_big_pocket__s0": {
+  "name": "x04_small_nut_big_pocket__s0",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H30\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2764976024627686
+ },
+ "x04_small_nut_big_pocket__s1": {
+  "name": "x04_small_nut_big_pocket__s1",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.271524667739868
+ },
+ "x04_small_nut_big_pocket__s2": {
+  "name": "x04_small_nut_big_pocket__s2",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2808218002319336
+ },
+ "x04_small_nut_big_pocket__s3": {
+  "name": "x04_small_nut_big_pocket__s3",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.274620532989502
+ },
+ "x04_small_nut_big_pocket__s4": {
+  "name": "x04_small_nut_big_pocket__s4",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.391810417175293
+ },
+ "x04_small_nut_big_pocket__s5": {
+  "name": "x04_small_nut_big_pocket__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2832884788513184
+ },
+ "x05_bolt_leave_nuts__s0": {
+  "name": "x05_bolt_leave_nuts__s0",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\",\n    \"P3\"\n  ]\n}",
+  "secs": 2.366694211959839
+ },
+ "x05_bolt_leave_nuts__s1": {
+  "name": "x05_bolt_leave_nuts__s1",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"H24\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\"\n  ]\n}",
+  "secs": 2.283989906311035
+ },
+ "x05_bolt_leave_nuts__s2": {
+  "name": "x05_bolt_leave_nuts__s2",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2203779220581055
+ },
+ "x05_bolt_leave_nuts__s3": {
+  "name": "x05_bolt_leave_nuts__s3",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M36\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.222257375717163
+ },
+ "x05_bolt_leave_nuts__s4": {
+  "name": "x05_bolt_leave_nuts__s4",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.215740442276001
+ },
+ "x05_bolt_leave_nuts__s5": {
+  "name": "x05_bolt_leave_nuts__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2269792556762695
+ },
+ "x06_odd_wording_nut__s0": {
+  "name": "x06_odd_wording_nut__s0",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"B16\",\n    \"B24\",\n    \"B30\",\n    \"H24\",\n    \"H30\",\n    \"T\"\n  ]\n}",
+  "secs": 3.049466609954834
+ },
+ "x06_odd_wording_nut__s1": {
+  "name": "x06_odd_wording_nut__s1",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2784042358398438
+ },
+ "x06_odd_wording_nut__s2": {
+  "name": "x06_odd_wording_nut__s2",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2708795070648193
+ },
+ "x06_odd_wording_nut__s3": {
+  "name": "x06_odd_wording_nut__s3",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.270711660385132
+ },
+ "x06_odd_wording_nut__s4": {
+  "name": "x06_odd_wording_nut__s4",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2689409255981445
+ },
+ "x06_odd_wording_nut__s5": {
+  "name": "x06_odd_wording_nut__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\",\n    \"P3\"\n  ]\n}",
+  "secs": 2.4156267642974854
+ },
+ "x07_washer_on_standing_bolt__s0": {
+  "name": "x07_washer_on_standing_bolt__s0",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"on P2\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.2698872089385986
+ },
+ "x07_washer_on_standing_bolt__s1": {
+  "name": "x07_washer_on_standing_bolt__s1",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"on P3\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.3886144161224365
+ },
+ "x07_washer_on_standing_bolt__s2": {
+  "name": "x07_washer_on_standing_bolt__s2",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"on P2\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.3790132999420166
+ },
+ "x07_washer_on_standing_bolt__s3": {
+  "name": "x07_washer_on_standing_bolt__s3",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"on P2\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.279952049255371
+ },
+ "x07_washer_on_standing_bolt__s4": {
+  "name": "x07_washer_on_standing_bolt__s4",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"on P2\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.3860771656036377
+ },
+ "x07_washer_on_standing_bolt__s5": {
+  "name": "x07_washer_on_standing_bolt__s5",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"on P2\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P3\"\n  ]\n}\n```",
+  "secs": 2.3884267807006836
+ },
+ "x08_all_but_bolt__s0": {
+  "name": "x08_all_but_bolt__s0",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P3\"\n  ]\n}",
+  "secs": 3.425135850906372
+ },
+ "x08_all_but_bolt__s1": {
+  "name": "x08_all_but_bolt__s1",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P3\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P3\"\n  ]\n}",
+  "secs": 4.763219118118286
+ },
+ "x08_all_but_bolt__s2": {
+  "name": "x08_all_but_bolt__s2",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"on P1\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P3\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 4.670666456222534
+ },
+ "x08_all_but_bolt__s3": {
+  "name": "x08_all_but_bolt__s3",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"on P1\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P3\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\",\n    \"P3\"\n  ]\n}",
+  "secs": 4.952925682067871
+ },
+ "x08_all_but_bolt__s4": {
+  "name": "x08_all_but_bolt__s4",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"on P2\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P3\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\",\n    \"P3\"\n  ]\n}",
+  "secs": 4.943269491195679
+ },
+ "x08_all_but_bolt__s5": {
+  "name": "x08_all_but_bolt__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"on P1\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P3\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\",\n    \"P3\"\n  ]\n}",
+  "secs": 4.955177068710327
+ },
+ "x09_washer_over_small_bore__s0": {
+  "name": "x09_washer_over_small_bore__s0",
+  "text": "{\n  \"goals\": [],\n  \"leave\": [\"P1\", \"P2\"]\n}",
+  "secs": 1.0142593383789062
+ },
+ "x09_washer_over_small_bore__s1": {
+  "name": "x09_washer_over_small_bore__s1",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"B16\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.3884501457214355
+ },
+ "x09_washer_over_small_bore__s2": {
+  "name": "x09_washer_over_small_bore__s2",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"B16\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.3810739517211914
+ },
+ "x09_washer_over_small_bore__s3": {
+  "name": "x09_washer_over_small_bore__s3",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"B16\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 2.282472848892212
+ },
+ "x09_washer_over_small_bore__s4": {
+  "name": "x09_washer_over_small_bore__s4",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M24\",\n      \"target\": \"B16\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.3810389041900635
+ },
+ "x09_washer_over_small_bore__s5": {
+  "name": "x09_washer_over_small_bore__s5",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"washer\",\n      \"size\": \"M33\",\n      \"target\": \"B16\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}\n```",
+  "secs": 2.3913543224334717
+ },
+ "x10_two_nuts_pockets__s0": {
+  "name": "x10_two_nuts_pockets__s0",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\"\n  ]\n}",
+  "secs": 3.6150522232055664
+ },
+ "x10_two_nuts_pockets__s1": {
+  "name": "x10_two_nuts_pockets__s1",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H30\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P3\"\n  ]\n}",
+  "secs": 2.415379524230957
+ },
+ "x10_two_nuts_pockets__s2": {
+  "name": "x10_two_nuts_pockets__s2",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\"\n  ]\n}",
+  "secs": 3.608621120452881
+ },
+ "x10_two_nuts_pockets__s3": {
+  "name": "x10_two_nuts_pockets__s3",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H30\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\"\n  ]\n}\n```",
+  "secs": 3.7358462810516357
+ },
+ "x10_two_nuts_pockets__s4": {
+  "name": "x10_two_nuts_pockets__s4",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\"\n  ]\n}\n```",
+  "secs": 3.720684051513672
+ },
+ "x10_two_nuts_pockets__s5": {
+  "name": "x10_two_nuts_pockets__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M30\",\n      \"target\": \"H30\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P3\"\n  ]\n}",
+  "secs": 3.479884624481201
+ },
+ "x11_bolt_middle_hole__s0": {
+  "name": "x11_bolt_middle_hole__s0",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"clutter\",\n      \"size\": \"M12-M20\",\n      \"target\": \"on P1\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 3.586923599243164
+ },
+ "x11_bolt_middle_hole__s1": {
+  "name": "x11_bolt_middle_hole__s1",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"B16\",\n      \"pose\": \"standing\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 3.4824888706207275
+ },
+ "x11_bolt_middle_hole__s2": {
+  "name": "x11_bolt_middle_hole__s2",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"H24\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 3.474130392074585
+ },
+ "x11_bolt_middle_hole__s3": {
+  "name": "x11_bolt_middle_hole__s3",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    },\n    {\n      \"part\": \"P1\",\n      \"kind\": \"nut\",\n      \"size\": \"M36\",\n      \"target\": \"H36\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\"\n  ]\n}",
+  "secs": 3.621445894241333
+ },
+ "x11_bolt_middle_hole__s4": {
+  "name": "x11_bolt_middle_hole__s4",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"bolt\",\n      \"size\": \"M16\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P2\"\n  ]\n}",
+  "secs": 3.4198498725891113
+ },
+ "x11_bolt_middle_hole__s5": {
+  "name": "x11_bolt_middle_hole__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"B24\",\n      \"pose\": \"standing\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"bolt\",\n      \"size\": \"M30\",\n      \"target\": \"T\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P3\"\n  ]\n}",
+  "secs": 3.4195590019226074
+ },
+ "x12_nut_to_tray_bolt_to_bore__s0": {
+  "name": "x12_nut_to_tray_bolt_to_bore__s0",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M30\",\n      \"target\": \"B30\",\n      \"pose\": \"standing\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"H24\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\"\n  ]\n}",
+  "secs": 3.6187450885772705
+ },
+ "x12_nut_to_tray_bolt_to_bore__s1": {
+  "name": "x12_nut_to_tray_bolt_to_bore__s1",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P3\",\n      \"kind\": \"bolt\",\n      \"size\": \"M24\",\n      \"target\": \"H24\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\"\n  ]\n}",
+  "secs": 2.419548988342285
+ },
+ "x12_nut_to_tray_bolt_to_bore__s2": {
+  "name": "x12_nut_to_tray_bolt_to_bore__s2",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"H24\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M30\",\n      \"target\": \"B30\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\"\n  ]\n}",
+  "secs": 3.616626262664795
+ },
+ "x12_nut_to_tray_bolt_to_bore__s3": {
+  "name": "x12_nut_to_tray_bolt_to_bore__s3",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M30\",\n      \"target\": \"B30\",\n      \"pose\": \"standing\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"H24\",\n      \"pose\": \"lying\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\"\n  ]\n}",
+  "secs": 3.619534492492676
+ },
+ "x12_nut_to_tray_bolt_to_bore__s4": {
+  "name": "x12_nut_to_tray_bolt_to_bore__s4",
+  "text": "```json\n{\n  \"goals\": [\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"H24\",\n      \"pose\": \"lying\"\n    },\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M30\",\n      \"target\": \"B30\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P1\",\n    \"P2\"\n  ]\n}\n```",
+  "secs": 3.7284531593322754
+ },
+ "x12_nut_to_tray_bolt_to_bore__s5": {
+  "name": "x12_nut_to_tray_bolt_to_bore__s5",
+  "text": "{\n  \"goals\": [\n    {\n      \"part\": \"P1\",\n      \"kind\": \"bolt\",\n      \"size\": \"M30\",\n      \"target\": \"B30\",\n      \"pose\": \"standing\"\n    },\n    {\n      \"part\": \"P2\",\n      \"kind\": \"nut\",\n      \"size\": \"M24\",\n      \"target\": \"H24\",\n      \"pose\": \"standing\"\n    }\n  ],\n  \"leave\": [\n    \"P3\"\n  ]\n}",
+  "secs": 3.4875073432922363
+ }
+}
