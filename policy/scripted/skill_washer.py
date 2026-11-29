@@ -20,7 +20,8 @@ import re
 import cv2
 import numpy as np
 
-from . import geom, ik, motion
+from ..safety import inside
+from . import geom, ik, motion, perception_wide, planner
 from .seat_refine import refine_seat
 from .skill_pocket import _queue, _rgb, _to_survey, look_target, part_mask, plan_look, seat_pose, tool_yaw
 
@@ -38,7 +39,8 @@ OVER_TIP = 0.008          # washer bottom this far below a standing bolt's tip w
 BOLT_LOOK_DIST = 0.22     # camera -> bolt tip
 SEAT_LOOK_DIST, SEAT_PIXEL = 0.20, (320, 100)   # bore close-up (seat_refine's intended view)
 MAX_SEAT_FIX = 0.008      # trust a measured bore centre this close to the fixture-fit prior
-SMALL_WASHER_CARRY_STEP = 0.003
+MIN_STACK_SEAT_FIX = 0.002
+SMALL_WASHER_BOLT_CARRY_STEP = 0.008
 SMALL_WASHER_PICK_ANGLES = (math.pi / 6, 0.0, -math.pi / 6)
 HELD = (0.12, 0.92)
 MAX_ATTEMPTS = 3
@@ -62,6 +64,10 @@ def _wrap(other):
     def skill(policy, goal, obs, joints):
         if goal.get("kind") == "washer":
             return run(policy, goal, obs, joints)
+        if goal.get("on") == "washer":
+            xy = _state(policy).seat_xy.get(goal["seat"])
+            if xy is not None and math.dist(xy, seat_pose(policy.fixture, goal["seat"])[:2]) > MIN_STACK_SEAT_FIX:
+                goal = {**goal, "washer_bore_xy": xy}
         return other(policy, goal, obs, joints) if other is not None else False
     return skill
 
@@ -79,10 +85,19 @@ def _bolt_candidate(d: dict) -> bool:
             and d["length"] > 1.5 * d["width"] and d.get("hole", 0.0) < 0.1)
 
 
+def _standing_candidate(d: dict) -> bool:
+    return (not _washer_candidate(d, (20, 33)) and 0.014 < d["width"] < 0.065 and d["length"] < 0.10)
+
+
 def _washer_candidate(d: dict, sizes) -> bool:
     return (not d.get("cut") and d.get("hole", 0.0) > 0.14 and
             any(abs(d["length"] - WASHERS[s][0]) < 0.010 and abs(d["width"] - WASHERS[s][0]) < 0.010
                 for s in sizes))
+
+
+def _prefer_spawn(dets):
+    in_spawn = [d for d in dets if planner._in_spawn(d["xy"])]
+    return [d for d in in_spawn if not perception_wide.near_pads(d)] or in_spawn or dets
 
 
 def _same(a, b) -> bool:
@@ -97,12 +112,16 @@ def restack(text: str, goals: list[dict], dets=()) -> list[dict]:
     dets = list(dets or ())
     stack = next((g for g in goals if g.get("kind") == "washer" and g.get("seat") is None
                   and isinstance(g.get("on"), dict)), None)
-    if stack is None and ON_BOLT.search(t) and not re.search(r"\b(tray|hole|bore|pocket|fixture)\b", t):
+    if (stack is None or not planner._in_spawn(stack["on"]["xy"])) and ON_BOLT.search(t) and not re.search(
+            r"\b(tray|hole|bore|pocket|fixture)\b", t):
         w = next((g["part"] for g in goals if g.get("kind") == "washer"), None)
         b = next((g["part"] for g in goals if g.get("kind") == "bolt"
-                  and not g["part"].get("cut") and _bolt_candidate(g["part"])), None)
+                  and planner._in_spawn(g["part"]["xy"]) and not g["part"].get("cut")
+                  and _bolt_candidate(g["part"])), None)
         if b is None:
-            b = max((d for d in dets if _bolt_candidate(d)), key=_boltness, default=None)
+            b = max(_prefer_spawn([d for d in dets if not _same(d, w)
+                                   and (_bolt_candidate(d) or _standing_candidate(d))]),
+                    key=_boltness, default=None)
         if b is None:
             return []
         rest = [d for d in dets if not _same(d, b) and math.hypot(d["xy"][0] - b["xy"][0], d["xy"][1] - b["xy"][1]) > 0.04]
@@ -114,8 +133,8 @@ def restack(text: str, goals: list[dict], dets=()) -> list[dict]:
             w = None
         if w is None:
             return []
-        return [{"part": w, "seat": None, "kind": "washer", "size": 33, "on": b,
-                 "alts": sorted((d for d in rest if not _same(d, w)), key=_ringness, reverse=True)}]
+        stack = {"part": w, "seat": None, "kind": "washer", "size": 33, "on": b}
+        goals = [stack]
     out = []
     for g in goals:
         if g.get("kind") == "washer":
@@ -124,8 +143,17 @@ def restack(text: str, goals: list[dict], dets=()) -> list[dict]:
             # parts of the other goals last: the planner may have swapped the washer and the bolt
             g = {**g, "alts": sorted((d for d in dets if not _same(d, g["part"]) and not _same(d, base)),
                                      key=lambda d: (not any(_same(d, x) for x in taken), _ringness(d)), reverse=True)}
+            if base is not None:
+                g["bolt_alts"] = _standing_candidates(g)
         out.append(g)
     return out
+
+
+def _standing_candidates(goal):
+    return sorted((d for d in goal["alts"] if _standing_candidate(d)
+                   and math.dist(d["xy"], goal["part"]["xy"]) > 0.04),
+                  key=lambda d: (planner._in_spawn(d["xy"]), not perception_wide.near_pads(d),
+                                 not d.get("cut"), d["width"]), reverse=True)
 
 
 # ------------------------------------------------------------------ perception
@@ -244,7 +272,7 @@ def plan_pick(q0, xy, size: int, retry: int = 0):
     return out + _steps(c, 0.0) + _hold(out + _steps(c, 0.0), 3)
 
 
-def plan_place(q0, xy, bottom_z: float, size: int, slow: float = 0.003):
+def plan_place(q0, xy, bottom_z: float, size: int, slow: float = 0.003, *, on_bolt: bool = False):
     """Return separate carry and release paths so the skill can confirm the grip before descending."""
     ty = tool_yaw(q0)
     R = ik.rot_topdown(ty)
@@ -256,8 +284,14 @@ def plan_place(q0, xy, bottom_z: float, size: int, slow: float = 0.003):
         return None
     q = up[-1] if up else q0
     dest = [*xy, CARRY_Z]
-    cross = (motion.cart_path(q, dest, R, step=SMALL_WASHER_CARRY_STEP)
-             if size <= 20 else motion.move_to(q, dest, R))
+    if size <= 20 and on_bolt:
+        cross = motion.cart_path(q, dest, R, step=SMALL_WASHER_BOLT_CARRY_STEP)
+        if cross is not None and not all(inside(p) for p in cross):
+            return None
+    else:
+        cross = motion.move_to(q, dest, R)
+        if size <= 20 and cross is not None and not all(inside(p) for p in cross):
+            cross = motion.cart_path(q, dest, R, step=0.003)
     if cross is None:
         return None
     carry = _steps(up + cross, 0.0)
@@ -281,7 +315,7 @@ def plan_bolt_look(q0, xy, bolt):
     tip = TABLE_Z + bolt[1] + bolt[0]
     p, R = look_target(xy, tool_yaw(q0), tip, dist=BOLT_LOOK_DIST)
     a = motion.move_to(q0, p, R)
-    if a is None:
+    if not a or not all(inside(q) for q in a):
         return None
     out = _steps(a, 1.0)
     return out + _hold(out, 6)
@@ -292,7 +326,7 @@ class _State:
     def __init__(self, episode):
         self.episode, self.attempts = episode, 0
         self.goal, self.washer, self.bolt, self.bolt_xy, self.look_q, self.size = None, None, None, None, None, 33
-        self.alts, self.tried = [], []
+        self.alts, self.tried, self.bases = [], [], []
         self.seat_xy = {}
         self.seat_looks = 0
         self.release = []
@@ -326,10 +360,9 @@ def run(policy, goal: dict, obs, joints):
         if not isinstance(on, dict):
             return False
         if st.bolt_xy is None or math.hypot(on["xy"][0] - st.bolt["survey"][0], on["xy"][1] - st.bolt["survey"][1]) > 0.05:
-            size = _bolt_size(on, (obs.get("instruction") or "").lower())
-            st.bolt = {"size": size, "survey": list(on["xy"]), "looks": 0}
             st.bolt_xy = None
-            return _look_bolt(policy, list(on["xy"]))
+            st.bases = [on, *goal.get("bolt_alts", ())[:MAX_TRIES - 1]]
+            return _next_bolt(policy, obs)
     elif goal["seat"] not in st.seat_xy:
         st.seat_looks = 0
         return _look_seat(policy, goal["seat"])
@@ -391,6 +424,18 @@ def _look_bolt(policy, xy):
     return None
 
 
+def _next_bolt(policy, obs):
+    st = _state(policy)
+    while st.bases:
+        candidate = st.bases.pop(0)
+        xy = list(candidate["xy"])
+        st.bolt = {"size": _bolt_size(candidate, (obs.get("instruction") or "").lower()),
+                   "survey": xy, "looks": 0}
+        if _look_bolt(policy, xy) is not False:
+            return None
+    return False
+
+
 def _measure_bolt(policy, obs, joints):
     st = _state(policy)
     if np.abs(np.asarray(joints) - st.look_q).max() > 0.01:
@@ -404,10 +449,13 @@ def _measure_bolt(policy, obs, joints):
     st.bolt["looks"] += 1
     policy._say(f"washer: bolt close-up {m and {k: (round(v, 4) if isinstance(v, float) else [round(u, 4) for u in v]) for k, v in m.items()}}")
     if m is None or m["iou"] < 0.6:
-        policy._say("washer: lost the bolt"); policy.phase = "done"; return
+        policy._say("washer: lost the bolt")
+        if _next_bolt(policy, obs) is False:
+            policy.phase = "done"
+        return
     moved = math.hypot(m["xy"][0] - st.bolt["guess"][0], m["xy"][1] - st.bolt["guess"][1])
     if moved > 0.01 and st.bolt["looks"] < 3:            # far off the guess: look again from straight above it
-        if _look_bolt(policy, m["xy"]) is False:
+        if _look_bolt(policy, m["xy"]) is False and _next_bolt(policy, obs) is False:
             policy.phase = "done"
         return
     st.bolt_xy = m["xy"]
@@ -491,7 +539,7 @@ def _check_and_place(policy, obs, joints):
     else:
         sx, sy, _yaw, top_z, _floor = seat_pose(policy.fixture, seat)
         xy, bottom = st.seat_xy.get(seat, [sx, sy]), top_z + RELEASE_GAP
-    paths = plan_place(policy._last_q(), xy, bottom, st.size)
+    paths = plan_place(policy._last_q(), xy, bottom, st.size, on_bolt=seat is None)
     policy._say(f"washer: holding M{st.size} (gripper {grip:.2f}); place at {[round(v, 4) for v in xy]} "
                 f"bottom {bottom:.3f}: {None if paths is None else sum(map(len, paths))} steps")
     if paths is None:

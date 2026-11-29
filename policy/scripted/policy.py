@@ -383,10 +383,10 @@ class ScriptedTray(Policy):
             self.looks.pop(0)
         return False
 
-    def _retreat_path(self):
+    def _retreat_path(self, q=None):
         """Back to the survey pose from the commanded pose, staying inside the safety limits (straight up first if
         the direct joint move would leave them). None if neither does."""
-        q = np.asarray(self.cmd, float)
+        q = np.asarray(self.cmd if q is None else q, float)
         direct = motion.joint_path(q, perception.SURVEY_Q)
         if all(inside(p) for p in direct):
             return direct

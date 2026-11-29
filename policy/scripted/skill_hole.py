@@ -326,7 +326,7 @@ def plan_insert(q0, info: dict, fixture, insert_step: float = INSERT_STEP):
     """From a closed grasp (gripper at q0, just lifted): carry, re-orient head-up, insert into the bore, release,
     retreat. Returns waypoints or None."""
     bore = info["bore"]; b = BOLTS[bore]                      # the bolt's size (its geometry)
-    cx, cy = bore_xy(fixture, info.get("seat") or bore)        # the bore it goes into (a larger one when swapped)
+    cx, cy = info.get("washer_bore_xy") or bore_xy(fixture, info.get("seat") or bore)
     fyaw = fixture[2]
     d = info["d"]
     below = info["grasp_u"] + b["length"]                      # grasp point above the tip
@@ -729,6 +729,8 @@ class HoleRun:
         self.reacquire = goal.get("reacquire", False)
         self.stationary = goal.get("stationary", ())
         self.refined_bore = None
+        self.washer_bore_xy = goal.get("washer_bore_xy")
+        self.through_washer = goal.get("on") == "washer"
         self.state = "start"
         self.info = None
         self.look_q = None
@@ -1060,13 +1062,23 @@ class HoleRun:
             else:
                 self.say(f"an M{bolt[-2:]} bolt into {seat} (the goal's seat; a smaller bolt stands in it)")
         info["seat"] = seat
-        ins = plan_insert(self.p._last_q(), info, self.p.fixture,
-                          insert_step=INSERT_STEP / 2 if self.variant == 2 else INSERT_STEP)
+        if self.washer_bore_xy is not None:
+            info["washer_bore_xy"] = self.washer_bore_xy
+        insert_step = INSERT_STEP / 2 if self.variant == 2 else INSERT_STEP
+        ins = plan_insert(self.p._last_q(), info, self.p.fixture, insert_step=insert_step)
+        if ins is None and "washer_bore_xy" in info:
+            info.pop("washer_bore_xy")
+            ins = plan_insert(self.p._last_q(), info, self.p.fixture, insert_step=insert_step)
         if ins is None:
             self._release_and_survey("insert plan failed"); return
         from . import perception
         self.push(ins)
-        self.p._push(motion.joint_path(self.p._last_q(), perception.SURVEY_Q), 1.0); self.p._hold(6, 1.0)
+        q_end = self.p._last_q()
+        retreat = (self.p._retreat_path(q_end) if self.through_washer
+                   else motion.joint_path(q_end, perception.SURVEY_Q))
+        if retreat is not None:
+            self.p._push(retreat, 1.0)
+        self.p._hold(6, 1.0)
         self.state = "done"
 
     def _tray_grasp(self, obs, joints, grip):
