@@ -120,3 +120,20 @@ def test_carry_clears_fixture_rejects_low_tip_in_footprint():
         assert _carry_clears_fixture([np.zeros(6)], fixture, d=0.12, below=0.11, sigma=1.0) is False
     with patch("policy.scripted.geom.gripperframe", return_value=T_high):
         assert _carry_clears_fixture([np.zeros(6)], fixture, d=0.12, below=0.11, sigma=1.0) is True
+
+
+def test_standing_tray_only_places_after_confirming_shank_regrasp():
+    policy = Mock(queue=[])
+    run = HoleRun(policy, {"part": {"length": 0.12}, "seat": "tray", "pose": "standing"})
+    run.info = {"bore": "bore_m30"}
+
+    with patch.object(run, "_release_and_survey") as retry, \
+         patch("policy.scripted.skill_hole.plan_stand_in_tray", return_value=[([0] * 6, 1.0)]) as place:
+        run._tray_grasp(None, None, 0.405)
+        retry.assert_called_once_with("tray regrasp did not catch the shank")
+        place.assert_not_called()
+
+        run._tray_grasp(None, None, 0.26)
+        place.assert_called_once()
+        assert run.info["seat"] == "tray"
+        assert run.state == "done"

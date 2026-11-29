@@ -366,8 +366,60 @@ def plan_insert(q0, info: dict, fixture, insert_step: float = INSERT_STEP):
     return None
 
 
+def _tray_regrasp(q0, info: dict):
+    """Move from a verified head grasp to the middle of the shank while the bolt is still on the table."""
+    b = BOLTS[info["bore"]]
+    offset = info["grasp_u"] + 0.5 * b["length"]
+    tilt = _lying_tilt(info["bore"])
+    h = np.array([math.cos(info["head_yaw"]), math.sin(info["head_yaw"])])
+    xy = np.asarray(info["xy"]) - offset * h
+    grasp = np.array([*xy, info["z"] - offset * math.tan(tilt) - info["d"]])
+    up = plan_release(q0, info)
+    if len(up) <= OPEN_STEPS or not all(_safe(q) for q, _ in up):
+        return None
+    pitch = math.radians(30)
+    R = info["R"] @ _ry(info["sigma"] * (pitch + tilt))
+    target = grasp - info["d"] * R[:, 2]
+    above = target + np.array([0.0, 0.0, 0.08])
+    over = pose_path(up[-1][0], above, R)
+    down = motion.cart_path(over[-1], target, R) if over else None
+    if not down or not all(_safe(q) for q in down):
+        return None
+    out = up + [(q, 1.0) for q in over + down]
+    _hold(out, down[-1], SETTLE_STEPS, 1.0)
+    _hold(out, down[-1], CLOSE_STEPS, 0.0)
+    return out, {**info, "xy": target[:2], "z": target[2], "R": R, "pitch": pitch}
+
+
+def plan_tray_regrasp(q0, info: dict, fixture, stationary):
+    regrasp = _tray_regrasp(q0, info)
+    if regrasp is not None:
+        return regrasp
+    R, z = info["R"], info["z"]
+    xy = np.asarray(info["xy"])
+    h = np.array([math.cos(info["head_yaw"]), math.sin(info["head_yaw"])])
+    offset = info["grasp_u"] + 0.5 * BOLTS[info["bore"]]["length"]
+    up = motion.cart_path(q0, [*xy, CARRY_Z], R)
+    if not up or not all(_safe(q) for q in up):
+        return None
+    for shift in ((0.0, 0.10), (0.0, -0.10), (-0.10, 0.0)):
+        dest = xy + shift
+        middle = dest - offset * h
+        if fixture_gap(fixture, middle) < 0.12 or any(math.dist(middle, p) < 0.10 for p in stationary):
+            continue
+        over = motion.cart_path(up[-1], [*dest, CARRY_Z], R)
+        down = motion.cart_path(over[-1], [*dest, z + 0.004], R) if over else None
+        if not down or not all(_safe(q) for q in over + down):
+            continue
+        regrasp = _tray_regrasp(down[-1], {**info, "xy": dest})
+        if regrasp is not None:
+            path, grasp = regrasp
+            return [(q, 0.0) for q in up + over + down] + path, grasp
+    return None
+
+
 def plan_stand_in_tray(q0, info: dict, fixture, tray_xy):
-    """Set a verified head grasp down with the head flat on the tray floor."""
+    """Set a bolt down head-first while gripping its shank above the tray walls."""
     depth = info["d"]
     up_z = CARRY_Z
     T = geom.gripperframe(q0)
@@ -376,14 +428,15 @@ def plan_stand_in_tray(q0, info: dict, fixture, tray_xy):
         return None
     q = up[-1] if up else q0
     tray = geom.G()["seats_in_fixture_frame"]["tray"]
-    release_z = tray["floor_z"] + BOLTS[info["bore"]]["head"] - info["grasp_u"] + 0.003
-    for degrees in (0, 30, -30, 60, -60, 180):
+    b = BOLTS[info["bore"]]
+    release_z = tray["floor_z"] + b["head"] + 0.5 * b["length"] + 0.006
+    for degrees in (0, 30, -30, 60, -60, 85, -85, 180):
         yaw = fixture[2] + math.radians(degrees)
         approach = np.array([math.cos(yaw), math.sin(yaw), 0.0])
         x = np.array([0.0, 0.0, -info["sigma"]])
-        R = np.column_stack([x, np.cross(approach, x), approach])
+        R = np.column_stack([x, np.cross(approach, x), approach]) @ _ry(info["sigma"] * info["pitch"])
         def position(z):
-            return np.array([*tray_xy, z]) - depth * approach
+            return np.array([*tray_xy, z]) - depth * R[:, 2]
 
         for qh in _final_qs(q, position(up_z), R):
             chain = _chain(q, qh, position, R, up_z, release_z + 0.04, release_z, 0.003)
@@ -720,15 +773,16 @@ class HoleRun:
         laid = self._laid()
         if laid < MAX_LAYDOWNS:
             gap = fixture_gap(self.p.fixture, self.det["xy"])
+            leaning = gap < NEAR_FIXTURE + (0.02 if self.stand_in_tray else 0.0)
             upright = self.det
             b = BOLTS[self.bore]
-            if gap >= NEAR_FIXTURE and "uv" in upright and upright["length"] > 1.25 * (b["length"] + b["head"]):
+            if not leaning and "uv" in upright and upright["length"] > 1.25 * (b["length"] + b["head"]):
                 # A vertical silhouette projected onto the table can appear longer than the bolt.
                 z_mid = TABLE_Z + (b["length"] + b["head"]) / 2
                 xy = geom.to_plane(geom.wrist_camera(joints), geom.focal("wrist"),
                                    np.asarray([upright["uv"]]), z_mid)[0, :2]
                 upright = {**upright, "xy": xy}
-            plan = plan_upright_grasp(self.p._last_q(), upright, self.bore, self.p.fixture, leaning=gap < NEAR_FIXTURE)
+            plan = plan_upright_grasp(self.p._last_q(), upright, self.bore, self.p.fixture, leaning=leaning)
             if plan is not None:
                 path, self.tall = plan
                 self.say(f"bolt {gap * 1000:.0f} mm from the fixture: checking for a {self.tall['mode']} bolt "
@@ -987,12 +1041,12 @@ class HoleRun:
         self.bore = bolt
         seat = self.seat
         if self.stand_in_tray:
-            path = plan_stand_in_tray(self.p._last_q(), info, self.p.fixture, self.p._tray_xy())
-            if path is None:
-                self._release_and_survey("no safe head-down tray plan"); return
+            regrasp = plan_tray_regrasp(self.p._last_q(), info, self.p.fixture, self.stationary)
+            if regrasp is None:
+                self._release_and_survey("no safe tray regrasp"); return
+            path, self.info = regrasp
             self.push(path)
-            info["seat"] = "tray"
-            self.state = "done"
+            self.state = "tray_grasp"
             return
         if bolt != seat:
             if not self.trust_seat:                          # our own hook: the bore follows the bolt
@@ -1013,6 +1067,18 @@ class HoleRun:
         from . import perception
         self.push(ins)
         self.p._push(motion.joint_path(self.p._last_q(), perception.SURVEY_Q), 1.0); self.p._hold(6, 1.0)
+        self.state = "done"
+
+    def _tray_grasp(self, obs, joints, grip):
+        info = self.info
+        b = BOLTS[info["bore"]]
+        if grip > 0.9 or abs(grip_width(grip) - b["d"]) > 0.004:
+            self._release_and_survey("tray regrasp did not catch the shank"); return
+        path = plan_stand_in_tray(self.p._last_q(), info, self.p.fixture, self.p._tray_xy())
+        if path is None:
+            self._release_and_survey("no safe head-down tray plan"); return
+        self.push(path)
+        info["seat"] = "tray"
         self.state = "done"
 
     def _done(self, obs, joints, grip):
