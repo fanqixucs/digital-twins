@@ -14,7 +14,7 @@ import re
 
 import numpy as np
 
-from . import geom, ik, motion, perception
+from . import geom, ik, motion, perception, skill_pocket
 
 FIXTURE_RELEASE_Z = 0.085   # gripperframe height over a hole / pocket: the held part's bottom ~1.5 cm over the fixture top
 MIN_STEPS_LEFT = 260        # a pick, carry and release needs ~200 steps; don't start one that can't finish
@@ -217,7 +217,10 @@ def seated(p, obs, joints, seats, dets) -> set[str]:
     for s in seats:
         x, y, z = seat_world(p.fixture, s)
         ch = ev.change_at((x, y, z), SEAT_R.get(s, 0.018))
-        on = s == "tray" or any(math.dist(d["xy"], seen_xy(joints, (x, y, z))) < SEAT_DET for d in dets)
+        near = [d for d in dets if math.dist(d["xy"], seen_xy(joints, (x, y, z))) < SEAT_DET]
+        if s.startswith("hex_"):                     # a pocket: only a flat nut (bore visible), not one on edge
+            near = [d for d in near if skill_pocket.pocket_det_seated(d)]
+        on = s == "tray" or bool(near)
         if ch > SEATED and on:                       # nan (no view of it) is not counted
             out.add(s)
     return out

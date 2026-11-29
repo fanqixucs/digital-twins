@@ -1,0 +1,37 @@
+[step 0000] [scripted] vlm planner off (no weights / GPU)
+[step 0000] [scripted] fixture at (0.587, -0.016) yaw -106.2 deg (fit 0.961, 7.9s)
+[step 0000] [scripted] goal seats changed: {'bore_m16': 0.66, 'hex_m30': 0.93}
+[step 0021] [scripted] fallback: named parts [{'kind': 'bolt', 'size': None, 'qual': 'small', 'dest': 'hole'}, {'kind': 'nut', 'size': None, 'qual': None, 'dest': 'pocket'}]
+[step 0021] [scripted] survey: 3 parts, 3 bolt candidates; measuring close up
+[step 0044] [scripted] close-up [0.797, -0.244]: length 0.038 -> 0.055
+[step 0064] [scripted] close-up [0.622, -0.465]: length 0.062 -> 0.066
+[step 0079] [scripted] close-up [0.585, -0.328]: length 0.093 -> 0.095
+[step 0080] [scripted] plan (0/2 placed): bolt M16 @(0.622,-0.462) -> bore_m16; nut M30 @(0.793,-0.231) -> hex_m30
+[step 0080] [scripted] hole skill: bolt 296 mm from the fixture: checking for a standing bolt (pads closed 38 mm up)
+[step 0153] [scripted] hole skill: nothing 38 mm up (gripper 0.073): the bolt lies
+[step 0188] [scripted] hole skill: close-up found: [0.62, -0.464] len 0.066 head -10 deg (survey -6)
+[step 0188] [scripted] hole skill: bolt [0.62, -0.464] -> bore_m16; head -10 deg; grasp plan ok
+[step 0261] [scripted] hole skill: gripper 0.217 (~24 mm) after closing: M16 head, probes 0
+[step 0560] [scripted] hole skill: M16 bolt released over bore_m16
+[step 0561] [scripted] survey: 2 parts, 2 bolt candidates; measuring close up
+[step 0584] [scripted] close-up [0.798, -0.243]: length 0.046 -> 0.054
+[step 0603] [scripted] close-up [0.585, -0.328]: length 0.093 -> 0.094
+[step 0604] [scripted] plan (1/2 placed): nut M30 @(0.793,-0.232) -> hex_m30
+[step 0604] [scripted] pocket: attempt 0: nut at [0.793, -0.232] -> hex_m30; look 19 steps
+[step 0623] [scripted] pocket: close-up {'xy': [0.7981612676752693, -0.2266060409276522], 'flat_yaw': 0.4538, 'kind': 'nut_m30', 'iou': 0.6272}
+[step 0677] [scripted] pocket: holding the nut (gripper 0.40); looking at hex_m30: 33 steps
+[step 0710] [scripted] pocket: hex_m30 close-up {'xy': [0.6382590894796119, -0.11144660482415339], 'flat_yaw': -0.2836, 'score': 1.0376, 'shift': 0.0022} -> use
+[step 0710] [scripted] pocket: insert into hex_m30: 59 steps
+[step 0793] [scripted] survey: 2 parts, 2 bolt candidates; measuring close up
+[step 0821] [scripted] close-up [0.585, -0.328]: length 0.093 -> 0.095
+[step 0838] [scripted] close-up [0.591, -0.142]: length 0.035 -> 0.055
+[step 0839] [scripted] plan (2/2 placed): (none)
+[step 0863] [scripted] check bore_m16: dets near (dist, len, width, hole) []
+[step 0863] [scripted] check hex_m30: dets near (dist, len, width, hole) [(0.009, 0.035, 0.032, 0.0)]
+[step 0863] [scripted] check: goal seats ['bore_m16', 'hex_m30'] filled ['hex_m30']; placed 2/2; round 0
+[step 0863] [scripted] check: the planner sees no part left to place; not retrying
+[step 0863] [scripted] fallback: skip {'kind': 'bolt', 'size': None, 'qual': 'small', 'dest': 'hole'} (ambiguous / not seen)
+[step 0863] [scripted] fallback: skip {'kind': 'nut', 'size': None, 'qual': None, 'dest': 'pocket'} (ambiguous / not seen)
+[step 0864] [scripted] check bore_m16: dets near (dist, len, width, hole) []
+[step 0864] [scripted] check hex_m30: dets near (dist, len, width, hole) [(0.009, 0.036, 0.032, 0.0)]
+[step 0864] [scripted] check: goal seats ['bore_m16', 'hex_m30'] filled ['hex_m30']; placed 2/2; round 0

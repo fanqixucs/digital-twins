@@ -1,0 +1,64 @@
+{
+  "schema": "fixture-repro-v1",
+  "task": "bolt_and_nut_to_fixture",
+  "instruction": "Put the smaller bolt in the hole that matches its size and the nut in the hex pocket that matches its size.",
+  "visual_seed": 0,
+  "assumptions": [
+    "Fixture xy/yaw and part xy are policy estimates from judged logs, used as approximate physical coordinates; they are not ground truth.",
+    "Judged seed, room, light, camera jitter, instruction wording and clutter poses are unavailable. Room is selected by the runner; public visual seed 0 is an explicit surrogate.",
+    "Unlogged clutter is omitted. The large M24 bolt remains the official task decoy.",
+    "Unknown part yaw and tilt values below are explicit surrogate choices. No policy observations or decisions are mocked."
+  ],
+  "rep": 4,
+  "fixture": {
+    "xy": [
+      0.616,
+      -0.013
+    ],
+    "yaw_deg": -89.7
+  },
+  "parts": {
+    "small_bolt": {
+      "xy": [
+        0.603,
+        -0.288
+      ],
+      "yaw_deg": 21,
+      "pose": "lying"
+    },
+    "large_bolt": {
+      "xy": [
+        0.678,
+        -0.487
+      ],
+      "yaw_deg": -24,
+      "pose": "lying"
+    },
+    "nut": {
+      "xy": [
+        0.801,
+        -0.206
+      ],
+      "yaw_deg": 18.5,
+      "pose": "on_edge"
+    }
+  },
+  "source": {
+    "runs": [
+      142,
+      158
+    ],
+    "urls": [
+      "https://www.aiengine.exchange/sessions/045d4495-f69a-4c4a-bd6c-91b3394e84c3/policy/142",
+      "https://www.aiengine.exchange/sessions/045d4495-f69a-4c4a-bd6c-91b3394e84c3/policy/158"
+    ],
+    "primary_run": 158,
+    "excerpts": [
+      "[scripted] fixture at (0.616, -0.013) yaw -89.7 deg",
+      "[scripted] plan (0/2 placed): bolt M16 @(0.603,-0.288) -> bore_m16; nut M30 @(0.801,-0.206) -> hex_m30",
+      "'flat_yaw': 0.3229, 'kind': 'nut_m24', 'iou': 0.652",
+      "close-up says nut_m24"
+    ]
+  },
+  "pose_notes": "On-edge nut is an inference from the survey silhouette; the log does not provide its initial orientation. Its 18.5 degree surrogate yaw comes from the later close-up estimate. The large bolt xy/yaw uses the rep 4 planned pose in run 142, before its first grasp; raw survey centroid was (0.698,-0.510)."
+}
