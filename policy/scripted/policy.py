@@ -802,6 +802,10 @@ class ScriptedTray(Policy):
             if goals:
                 self.goal = goals[0]
             if goals and (goals[0]["seat"] != "tray" or self._stand_tray(goals[0])):
+                # the other parts on the table: a skill that puts its part down (hole skill laying an upright bolt)
+                # must not drop it on one of them (it then reads as one long part and is never found again)
+                goals[0].setdefault("avoid", [d["xy"] for d in dets if max(d["length"], d["width"]) > 0.025
+                                              and math.dist(d["xy"], goals[0]["part"]["xy"]) > 0.05])
                 self._plan_seat(goals[0], obs, joints, [g for g in goals[1:] if g["seat"] != "tray"]); return
             if goals:
                 self.todo = ["planned"] * len(goals)

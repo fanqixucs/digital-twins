@@ -728,6 +728,7 @@ class HoleRun:
         self.refine_bore = goal.get("refine_bore", False)
         self.reacquire = goal.get("reacquire", False)
         self.stationary = goal.get("stationary", ())
+        self.avoid = list(goal.get("avoid", ()))        # other parts' xy: never lay the bolt down on one
         self.refined_bore = None
         self.washer_bore_xy = goal.get("washer_bore_xy")
         self.through_washer = goal.get("on") == "washer"
@@ -829,7 +830,8 @@ class HoleRun:
             self.push([(q, 1.0) for q in plan_open_rise(self.p._last_q(), t)])
             self._begin_look(); return
         self.say(f"holding an upright bolt (gripper {grip:.3f}, {t['mode']}): laying it down")
-        lay = plan_lay_down(self.p._last_q(), t, self.bore, self.p.fixture, self.stationary)
+        lay = plan_lay_down(self.p._last_q(), t, self.bore, self.p.fixture,
+                            list(self.stationary) + self.avoid)
         self.p._hole_laid = (self.p.episode, self._laid() + 1)
         if lay is None:
             self.push([(q, 1.0) for q in plan_open_rise(self.p._last_q(), t)])
