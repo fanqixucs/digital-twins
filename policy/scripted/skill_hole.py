@@ -657,7 +657,7 @@ def bolt_like(d: dict, bolt: str) -> bool:
     ratio = d["length"] / max(d["width"], 1e-3)
     if ratio < NUT_RATIO and d["length"] >= 0.03:
         return False
-    return d["width"] <= 1.25 * BOLTS[bolt]["af"] + 0.006
+    return d["width"] <= 1.5 * BOLTS[bolt]["af"] + 0.010
 
 
 def pick_moved_bolt(dets, ref_xy, bolt: str, fixture, radius: float, head_dir=None):
@@ -1298,3 +1298,48 @@ def run_tray_standing(policy, goal: dict, obs, joints) -> bool:
     """A tray goal with pose "standing" (a bolt on its head in the tray). Queues motion and sets policy.phase =
     "skill" like run(); False (touching nothing) when it declines."""
     return TrayStandRun(policy, goal).start(obs, joints)
+
+
+# ===================================================================== a bolt next to the fixture -> the tray
+def near_fixture(fixture, det: dict) -> bool:
+    """A detected bolt this close to the fixture may lean on it (head on the table, shank against the block)."""
+    return fixture is not None and fixture_gap(fixture, det["xy"]) < NEAR_FIXTURE
+
+
+class TrayUprightRun(HoleRun):
+    """A tray goal for a bolt next to the fixture: the hole skill's upright check (and lay-down of a leaning /
+    standing bolt, re-found afterwards), then the policy's own tray pick-and-place on the (now) lying bolt. A
+    top-down tray pick on a leaning bolt pushes it into the block (bolt_to_tray seed 0: ~800 N protective stop)."""
+
+    def __init__(self, policy, goal: dict):
+        super().__init__(policy, {**goal, "seat": None}, trust_seat=False)
+        size = goal.get("size")
+        self.bore = self.seat = {16: "bore_m16", 24: "bore_m24", 30: "bore_m30"}.get(size, bore_for(self.det))
+
+    def _grasp(self, det, head_flip: bool = False):
+        """Lying now: hand the (re-found) detection to the policy's tray pick."""
+        p = self.p
+        p.skill = None
+        det = dict(det)
+        if getattr(self, "head_dir", None) is not None and self.bore in BOLTS:
+            # often only a piece of the laid bolt is seen: centre the tray grasp on the whole bolt, from its head end
+            d = orient_by(det, self.head_dir)
+            b = BOLTS[self.bore]
+            h = np.array([math.cos(d["head_yaw"]), math.sin(d["head_yaw"])])
+            head_end = np.asarray(d.get("head_end", d["xy"]), float)
+            L = b["length"] + b["head"]
+            det.update(xy=(head_end - h * 0.5 * L).tolist(), length=max(det["length"], L), axis_yaw=d["head_yaw"])
+        p.target = det
+        if not getattr(p, "todo", None):        # the tray path's bookkeeping (its check phase pops one per place)
+            p.todo = ["planned"]
+        if not p._plan_pick(p._last_q()):
+            self._back_to_survey("no tray pick plan for the laid bolt"); return
+        self.say(f"bolt at {[round(v, 3) for v in det['xy']]} lies: tray pick")
+        p.attempts += 1
+        p.phase = "check"
+
+
+def run_tray_upright(policy, goal: dict, obs, joints) -> bool:
+    """Tray goal, bolt next to the fixture: check upright / lay it down first, then the tray pick. False (touching
+    nothing) when it declines."""
+    return TrayUprightRun(policy, goal).start(obs, joints)
