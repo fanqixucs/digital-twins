@@ -362,8 +362,9 @@ class ScriptedTray(Policy):
                              and (t["length"] >= 0.104 or (tray_kind == "bolt" and t["length"] > 0.03))
                              and skill_hole.fixture_gap(self.fixture, t["xy"]) < 0.075)
         upright_pick = (tray_kind == "bolt" and not self.leaning_pick and (
-            tray_goal.get("shadow_recovered") or (0.042 < t["length"] < 0.080 and t["hole"] <= 0.05
-                and any(math.dist(t["xy"], xy) < 0.04 for xy in self.missed))))
+            (tray_goal.get("shadow_recovered") and self.attempts % 2 == 0)
+            or (0.042 < t["length"] < 0.080 and t["width"] >= 0.017 and t["hole"] <= 0.05
+                and sum(math.dist(t["xy"], xy) < 0.04 for xy in self.missed) % 2 == 1)))
         if self.leaning_pick:
             if rgb is not None and t["length"] < 0.075:
                 nearby = [d for d in perception.detect_parts(rgb, joints, near_fixture=True)
@@ -819,14 +820,12 @@ class ScriptedTray(Policy):
                                            track=self.track, refine_bores=bool(self.mount_offset))
             except Exception as exc:
                 self._say(f"planner error {exc!r}; no goals"); goals = []
-            # >>> goal-copy / whole-table hook: look past the survey's blind spots when the goal picture is not explained
-            if self._wide_look(dets, joints, goals):
-                return
-            # <<< goal-copy / whole-table hook
-            goals = self._vlm_goals(obs, text, dets, goals)            # VLM hook (no-op when Qwen is not loaded)
             if not goals and planner.shorter_tray_bolt_want(text, self.evidence):
                 local = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints, local=True, local_contrast=20)
                 goals = planner.recover_shorter_tray_bolt(dets, local, self.fixture, self.evidence)
+            if not (goals and goals[0].get("shadow_recovered")) and self._wide_look(dets, joints, goals):
+                return
+            goals = self._vlm_goals(obs, text, dets, goals)            # VLM hook (no-op when Qwen is not loaded)
             try:
                 # restack builds a washer-onto-bolt goal from the detections even when the planner has none: not
                 # once that washer is placed (u14: a phantom second washer goal after "1/1 placed")
