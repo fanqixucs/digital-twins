@@ -482,7 +482,8 @@ def _look_and_pick(policy, obs, joints) -> None:
             near = near or math.dist(s["xy"], m["xy"]) < 0.015
         edge = (abs(short - thick) < 0.005 and af - 0.006 < long < af / math.cos(math.pi / 6) + 0.006
                 and near)
-    if st.knocks == 1 and st.target["standing"] and not lying and not edge and m is not None:
+    if (st.knocks == 1 and st.target["standing"] and not lying and not edge and m is not None
+            and m["iou"] >= 0.45 and NUTS[m["kind"]][2] == st.goal_seat):
         yaw = tool_yaw(policy._last_q())
         look = plan_look(policy._last_q(), m["xy"], yaw + SIXTY)
         if look is not None:

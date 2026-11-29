@@ -44,6 +44,9 @@ def test_partial_closeup_fit_needs_survey_agreement(monkeypatch, fit_xy, kind, h
     ("hex_m24", (0.618, -0.451), True, 1,
      {"xy": (0.634, -0.461), "kind": "nut_m24", "iou": 0.56},
      {"xy": (0.633, -0.460), "kind": "nut_m30", "dims": (0.028, 0.033)}, False),
+    ("hex_m24", (0.546, -0.487), True, 1,
+     {"xy": (0.547, -0.484), "kind": "nut_m24", "iou": 0.43},
+     {"xy": (0.552, -0.482), "kind": "nut_m30", "dims": (0.026, 0.034)}, True),
 ])
 def test_standing_nut_confirmation(monkeypatch, seat, survey_xy, standing, knocks, fit, side, should_knock):
     policy = SimpleNamespace(episode="episode", fixture=(), _last_q=Mock(), _say=Mock(), queue=[])
