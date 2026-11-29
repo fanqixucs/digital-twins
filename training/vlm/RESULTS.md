@@ -14,7 +14,42 @@ washer before the bolt that goes through it). `refine` keeps Qwen's parts and se
 pocket from the goal-image evidence, or else from the measured size. Qwen-8B picks the right parts but says "M24"
 for most of them.
 
-## Accuracy (exact goals: the right true parts to the right seats, in order for ordered tasks)
+## v2 (current): vetoes + 198 scenes + 32B comparison
+
+The scene set now has 198 scenes. The new ones are 6 seeds each of h16_washer_over_bore, h16_swap_bolt,
+h17_bolt_through_washer, h17_swap_bolt_ev, h18_washer_on_standing_bolt and eval/swap_pack h_swap_nut. They are in
+the shared copy at runs/vlm-scenes-v1.
+
+`choose()` now works in this order:
+
+1. `sanitize()`. A part that the detector is sure is another kind, or that the rule plan moves as another kind,
+   keeps the rule plan's goal. This fixes h07 s1, where Qwen called the bolt a nut. No goal is kept for a kind
+   that the instruction negates (`planner.negated_kinds`).
+2. `refine()`. The exact seat is taken from the goal image, and the measured-size seat comes first when it fills.
+3. If the Qwen plan equals the rule plan, the rule plan is kept, so planner v2's own re-planning and retries stay
+   in charge.
+
+| model, mode | all (198) | hidden (126) | extra (72) | hidden regressions | latency median / p90 / max | load |
+|---|---|---|---|---|---|---|
+| rule planner (main 12fd4c5) | 138 | 105 | 33 | - | - | - |
+| **8B, fallback+refine (shipped default)** | **152** | **109** | 43 | **0** (+14 gains) | 2.2 / 3.6 / 4.9 s (L40S) | 12 s |
+| 8B, empty+refine | 141 | 106 | 35 | 0 (+3) | | |
+| 8B, superset+refine | 155 | 105 | 50 | 5 | | |
+| 32B, fallback+refine | 146 | 106 | 40 | 1 (h06 s1) (+9) | 4.4 / 7.0 / 11.9 s (A100-80GB) | 47 s |
+| 32B, empty+refine | 140 | 105 | 35 | 0 (+2) | | |
+
+With this prompt, Qwen3-VL-32B is no better than the 8B. It is worse on washer onto a standing bolt (1/12 vs 7/12),
+it is 2x slower (max 11.9 s, above the ~10 s target), and its weights are 4x larger (about 66 GB). Keep the 8B. The
+full tables are in `results/v2_table_8b.md` and `results/v2_table_32b.md`, and the replies are in
+`results/v2_replies_*.json`.
+
+To evaluate another size:
+
+    QWEN_MODEL=Qwen/Qwen3-VL-32B-Instruct QWEN_GPU=A100-80GB uvx modal run --detach training/vlm/modal_qwen.py::remote --run-name v2
+
+Modal cost for the whole VLM work to date: $2.32 (rc-vlm-planner-eval $1.86, rc-vlm-smoke $0.46).
+
+## v1 accuracy (162 scenes, before the vetoes; exact goals: the right true parts to the right seats, in order for ordered tasks)
 
 There are 162 labelled step-0 scenes: 27 task packs with 6 seeds each (0-5) on the eval profile. They cover the
 15 `eval/hidden_suite` packs plus 12 new hidden-style packs in `training/vlm/packs` (x01-x12): washer over a bore,
@@ -80,6 +115,30 @@ Rule-planner gaps found by the extra packs, with rule / Qwen+refine out of 6 see
   `RC_VLM=0` is set. The policy then behaves exactly as without the hook.
 - GPU smoke test of the whole policy: see "Smoke test" below.
 
+## Smoke test (training/vlm/modal_smoke.py, L40S, RC_WEIGHTS_DIR=/weights, HF_HUB_OFFLINE=1, contestant engine)
+
+Timing: cold Qwen load() took 17.9 s, including the warm-up. Each Qwen call took 1.9-3.3 s. The worst cumulative
+/act time per episode was 9.5 s, against 5.7 s with the hook off; the budget is 90 s. There were no errors.
+
+| episode | hook off | fallback+refine | note |
+|---|---|---|---|
+| h05_nut_m30_to_pocket s5 | 0 | 83 (success) | rule plan empty, Qwen rescued it |
+| h07_bolt_then_nut s1 | 9.3 | 0 | the known fallback regression (Qwen called the bolt a nut) |
+| x04_small_nut_big_pocket s5 | 0 | 0 | VLM plan right (nut -> hex_m36), the pocket skill did not finish |
+| x01_washer_over_bore s5 | 0 | 0 | VLM plan right (washer -> bore_m30), no washer-over-bore skill |
+| x07_washer_on_standing_bolt s0 | 0 | 0 | VLM plan right (washer -> on bolt), no skill, so it holds |
+| bolt_to_tray s0 (public) | 0 | 0 | fails with the hook off too on this engine, so not caused by the hook |
+
+Fallback paths were unit-checked through `ScriptedTray._vlm_goals`:
+
+- No runner: the rule plan is used unchanged.
+- generate() raising (simulated CUDA OOM): the rule plan.
+- An unparseable reply: the rule plan.
+- A broken hook context: the hook's try/except returns the rule goals.
+
+Modal cost for all of the above (download, 162+54 Qwen calls, 2 smoke runs): about $0.70 per `modal billing
+report`.
+
 ## Reproduce / use from another worktree
 
 You need a python with mujoco 4.0.1, opencv, pillow and scipy (the engine venv has no opencv):
@@ -91,7 +150,7 @@ one command:
 
     /tmp/rcv/bin/python training/vlm/eval_planner.py score \
         --scenes "/Users/emilijatashevska/Documents/Reality Check/runs/vlm-scenes-v1" \
-        --run /tmp/vlm-score --replies training/vlm/results/v1_replies.json
+        --run /tmp/vlm-score --replies training/vlm/results/v2_replies_8b.json
 
 The table and per-scene `scores.json` go to `--run`. The per-scene rule plan is in `rule_plan`, the truth in
 `truth`, and the Qwen reply in `reply`.

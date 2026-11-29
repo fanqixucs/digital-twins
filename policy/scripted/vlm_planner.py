@@ -272,13 +272,22 @@ def refine(goals: list[dict] | None, evidence) -> list[dict] | None:
     for g in goals:
         g = dict(g)
         seat = g.get("seat")
+        if g.get("_rule"):                       # a rule-plan goal kept by sanitize(): already resolved
+            if seat not in (None, "tray") and not g.get("on"):
+                taken.add(seat)
+            out.append(g)
+            continue
         if seat in planner.BORES or seat in planner.POCKETS:
             grp = planner.BORES if seat in planner.BORES else planner.POCKETS
             if g.get("on") == "washer" and washer_seat:
                 g["seat"] = washer_seat
             else:
                 free = [x for x in filled.get(grp, []) if x not in taken]
-                if seat in free:
+                own = planner.seat_for(g["kind"], planner.size_of(g["part"], g["kind"])) \
+                    if g["kind"] in ("bolt", "nut") else None
+                if own in free and own in grp:       # measured size agrees with a seat that fills: take it
+                    g["seat"] = own
+                elif seat in free:
                     pass
                 elif free:
                     g["seat"] = max(free, key=lambda x: evidence.seat_change[x])
@@ -317,12 +326,55 @@ def contradicts(rule_goals: list[dict], evidence) -> bool:
     return False
 
 
-def choose(rule_goals: list[dict], vlm_goals: list[dict] | None, evidence=None, mode: str = "fallback") -> tuple:
+def sanitize(vlm_goals: list[dict] | None, rule_goals: list[dict], text: str = "") -> list[dict] | None:
+    """Vetoes on Qwen's goals before arbitration.
+    - kind: a part our detector is sure is another kind (kind_scores >= 1.0 for a kind Qwen did not say, and < 1.0
+      for Qwen's kind) loses its VLM goal; the rule plan's goal for that part (same xy) is kept in its place.
+    - rule kind: a part the rule plan also moves but as another kind ("the bolt" matched by elimination while Qwen
+      calls it a nut) keeps the rule plan's goal.
+    - negation: no goal for a part whose kind (Qwen's or the detector's sure kind) the instruction says to leave
+      (planner.negated_kinds: "leave the nuts", "not the bolt")."""
+    if not vlm_goals:
+        return vlm_goals
+    from . import planner
+    try:
+        neg = planner.negated_kinds(text) if text else set()
+    except Exception:
+        neg = set()
+    out = []
+    for g in vlm_goals:
+        ks = planner.kind_scores(g["part"])
+        sure = {k for k, v in ks.items() if v >= 1.0}
+        same = [r for r in rule_goals if math.dist(r["part"]["xy"], g["part"]["xy"]) < 0.03]
+        if (sure and g["kind"] not in sure and ks.get(g["kind"], 0.0) < 1.0) or \
+                any(r["kind"] != g["kind"] and r["kind"] in ("bolt", "nut", "washer") for r in same):
+            out += [{**r, "_rule": True} for r in same if not any(o["part"] is r["part"] for o in out)]
+            continue
+        if g["kind"] in neg or sure & neg:
+            continue
+        out.append(g)
+    return out
+
+
+def _same_plan(a: list[dict], b: list[dict]) -> bool:
+    return len(a) == len(b) and all(math.dist(x["part"]["xy"], y["part"]["xy"]) < 0.01 and x.get("seat") == y.get("seat")
+                                    and bool(x.get("on")) == bool(y.get("on"))
+                                    for x, y in zip(sorted(a, key=lambda g: g["part"]["xy"]),
+                                                    sorted(b, key=lambda g: g["part"]["xy"])))
+
+
+def choose(rule_goals: list[dict], vlm_goals: list[dict] | None, evidence=None, mode: str = "fallback",
+           text: str = "", refine_seats: bool | None = None) -> tuple:
     """(goals, source). Modes: rule | vlm | fallback (VLM when the rule plan is empty or contradicts the goal
     picture) | empty (VLM only when the rule plan is empty) | superset (fallback, or Qwen plans every rule goal and
     more)."""
     if mode == "rule" or vlm_goals is None:
         return rule_goals, "rule"
+    vlm_goals = sanitize(vlm_goals, rule_goals, text)
+    if REFINE if refine_seats is None else refine_seats:
+        vlm_goals = refine(vlm_goals, evidence)
+    if vlm_goals and _same_plan(vlm_goals, rule_goals):
+        return rule_goals, "rule"      # nothing to gain; keep the rule planner's own re-planning
     if mode == "vlm":
         return (vlm_goals, "vlm") if vlm_goals else (rule_goals, "rule")
     if not rule_goals:
@@ -385,7 +437,8 @@ class QwenRunner:
         return text, time.time() - t0
 
 
-MODE = os.environ.get("RC_VLM_MODE", "fallback")      # see choose(); "empty" measured best (training/vlm/RESULTS.md)
+MODE = os.environ.get("RC_VLM_MODE", "fallback")   # see choose() and training/vlm/RESULTS.md
+REFINE = os.environ.get("RC_VLM_REFINE", "1") != "0"     # exact hole / pocket from the goal-image evidence
 _RUNNER: QwenRunner | None = None
 _STATE = {"tried": False, "error": None}
 
@@ -430,20 +483,15 @@ def load(log=print) -> bool:
         return False
 
 
-REFINE = os.environ.get("RC_VLM_REFINE", "1") != "0"     # exact hole / pocket from the goal-image evidence
-
-
 def plan(instruction, dets, fixture_pose, cur, goal, joint_pos0, survey=None, survey_q=None, log=print,
          evidence=None):
-    """VLM goals (planner format) or None; seats refined with `evidence` (refine()). Never raises."""
+    """Validated VLM goals (planner format) or None. Never raises. `evidence` is unused (kept for callers)."""
     if _RUNNER is None:
         return None
     try:
         req = build_request(instruction, dets, fixture_pose, cur, goal, joint_pos0, survey, survey_q)
         text, secs = _RUNNER.generate(req.images, req.prompt)
-        goals = parse_reply(text, req)
-        if REFINE:
-            goals = refine(goals, evidence)
+        goals = parse_reply(text, req)        # sanitize() + refine() happen in choose(), with the rule plan
         log(f"vlm ({secs:.1f}s): {text.strip()[:300]!r} -> {None if goals is None else len(goals)} goals")
         return goals
     except Exception as exc:

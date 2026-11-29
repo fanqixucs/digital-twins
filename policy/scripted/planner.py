@@ -44,7 +44,8 @@ _SMALL = ("smaller", "smallest", "shorter", "shortest", "small", "short", "thinn
 _LARGE = ("larger", "largest", "longer", "longest", "bigger", "biggest", "big", "large", "long", "heavier",
           "heaviest", "thicker", "thickest", "wider", "widest")
 _MIDDLE = ("middle", "medium", "mid-sized", "mid-size", "middle-sized")
-_KIND_WORDS = {"bolt": "bolt", "bolts": "bolt", "screw": "bolt", "screws": "bolt", "nut": "nut", "nuts": "nut",
+_KIND_WORDS = {"everything": "any", "item": "any", "items": "any", "object": "any", "objects": "any",
+               "thing": "any", "things": "any", "bolt": "bolt", "bolts": "bolt", "screw": "bolt", "screws": "bolt", "nut": "nut", "nuts": "nut",
                "washer": "washer", "washers": "washer", "ring": "washer", "part": "any", "parts": "any",
                "piece": "any", "pieces": "any", "fastener": "any", "fasteners": "any"}
 
@@ -72,10 +73,21 @@ _PART_RE = re.compile(
     r"(?P<det>\b(?:the|a|an|one|both|all|each|every|two|three)\b(?:\s+(?:of\s+)?the)?\s+)?"
     r"(?:(?P<adj>[a-z\-]+)\s+(?:one\s+)?(?:of\s+the\s+(?:two|three|\w+)\s+)?)?"
     r"(?:(?P<size>m\s?\d{2})(?:\s?x\s?\d+)?\s+|(?P<mm>\d{2})\s?mm\s+)?"
-    r"(?P<kind>bolts?|screws?|nuts?|washers?|rings?|parts?|pieces?|fasteners?)\b")
+    r"\b(?P<kind>bolts?|screws?|nuts?|washers?|rings?|parts?|pieces?|fasteners?|items?|objects?|things?|everything)\b")
 _SEAT_RE = re.compile(
     r"\b(?:(?P<adj>[a-z\-]+)\s+)?(?:(?P<size>m\s?\d{2})\s+|(?P<mm>\d{2})\s?mm\s+)?"
-    r"(?P<seat>tray|bin|box|(?:hex(?:agonal)?\s+)?(?:pocket|recess|socket)s?|holes?|bores?|fixture)\b")
+    r"(?P<seat>tray|bin|box|(?:(?:hex(?:agonal)?|six[- ]sided)\s+)?(?:pocket|recess|socket|cavity|cavities)s?|holes?|bores?"
+    r"|fixture|block|(?:its|their|the\s+right|the\s+correct|its\s+own)\s+(?:place|spot|slot|home|seat)|home|"
+    r"where\s+(?:it|they)\s+(?:fits?|belongs?|goes|go)|"
+    r"(?:the\s+)?(?:one|seat)\s+(?:that|which)\s+fits)\b"
+    r"(?:\s+(?:for\s+(?:the\s+|an?\s+)?)?(?P<size2>m\s?\d{2})(?:\s+(?:bolts?|nuts?|washers?))?\b)?")
+# "the smaller one", "the other one": a part of the kind named just before
+_ONE_RE = re.compile(r"\b(?:the\s+)?(?P<adj>[a-z\-]+)\s+ones?\b")
+# "everything stays except the bolt, which goes ...": the excepted part is the one that moves
+_STAYS_RE = re.compile(r"\b(?:everything|all(?:\s+the)?(?:\s+other)?\s+(?:parts|pieces))\s+(?:else\s+)?(?:stays?|remains?|is left)\b")
+# a washer put onto a standing bolt (no fixture seat)
+_ON_BOLT_RE = re.compile(r"\bwashers?\b.*?\b(?:onto|on to|on top of|over|around|down on|on)\s+(?:the\s+|a\s+|that\s+)?"
+                         r"(?:standing\s+|upright\s+|vertical\s+)?(?:bolt|screw)\b")
 _POS_RE = re.compile(r"\b(nearer|nearest|closer|closest|farther|farthest|further|furthest)\s+(?:to\s+|from\s+)?"
                      r"(?:the\s+)?(tray|robot|arm|base|fixture|you)\b")
 
@@ -101,8 +113,10 @@ def _adj_select(adj: str | None) -> str | None:
     return None
 
 
-_NEG_RE = re.compile(r"\b(?:leave|leaving|not|except|without|ignore|ignoring|avoid|avoiding|don't|do not|never|"
-                     r"other than|apart from|instead of)\s+(?:(?:the|any|all|of|those|these|other|two|loose)\s+)*$")
+_NEG_RE = re.compile(r"\b(?:leave|leaving|not|except|excluding|without|ignore|ignoring|avoid|avoiding|don't|do not|never|"
+                     r"other than|apart from|instead of|but not|save for|aside from)\s+"
+                     r"(?:(?:touch|move|disturb|pick\s+up|pick|take|grab|use|include|put|place|handle)\s+)?"
+                     r"(?:(?:the|any|all|of|those|these|other|two|both|loose|either|a|an)\s+)*$")
 # "all parts but the bolt", "everything but the nuts": "but" means "except" only after all / every / everything
 _BUT_RE = re.compile(r"\b(?:all|every|everything|each)\b.{0,30}?\bbut\s+(?:(?:the|any|those|these)\s+)*$")
 
@@ -136,25 +150,65 @@ def parse_instruction(text: str) -> list[Want]:
     t = re.sub(r"[;:!?]", ",", t)
     t = re.sub(r"\bm(\d{2})\s*x\s*\d+", r"m\1", t)        # "M16x50" -> "m16"
     t = re.sub(r"\b(hex)-(pocket)", r"\1 \2", t)
+    t = re.sub(r"\b(\d{2})-?mm\b", r"\1 mm", t)
+    stays = _STAYS_RE.search(t)
+    # ---- seats first: a part word inside a seat phrase ("the hole for M30 bolts") is not a part to move
+    seats, weak, seat_spans = [], [], []
+    for m in _SEAT_RE.finditer(t):
+        word = re.sub(r"\s+", " ", m.group("seat"))
+        seat_spans.append((m.start("seat"), m.end()))
+        if word in ("tray", "bin", "box"):
+            seats.append((m.start("seat"), "tray"))
+            continue
+        if word in ("fixture", "block"):
+            weak.append((m.start("seat"), "match:any"))
+            continue
+        if any(k in word for k in ("pocket", "recess", "socket", "cavit")):
+            kind = "pocket"
+        elif "hole" in word or "bore" in word:
+            kind = "hole"
+        else:
+            kind = "any"                     # "its home", "where it fits", "the one that fits"
+        size = _size(m.group("size") or m.group("size2"), m.group("mm"), "")
+        sel = _adj_select(m.group("adj"))
+        seat = "match"
+        if size is not None and kind != "any":
+            seat = (BOLT_SEAT if kind == "hole" else NUT_SEAT).get(size, "match")
+        elif sel is not None and kind != "any":
+            order = BORES if kind == "hole" else POCKETS
+            seat = {"small": order[0], "middle": order[1], "large": order[2]}[sel]
+        seats.append((m.start("seat"), seat if seat != "match" else "match:" + kind))
+    if not seats:
+        seats = weak
     parts = []
     skip: list[tuple[int, int]] = []          # "the bolt nearer the tray": that tray is not a seat
     for m in _PART_RE.finditer(t):
+        if any(a <= m.start("kind") < b for a, b in seat_spans):
+            continue
         kind = _KIND_WORDS[m.group("kind")]
         if _is_negated(t, m.start()):
-            continue                      # "leave the nuts", "not the washer", "without the clutter"
+            # "everything stays except the bolt, which goes into the tray": the excepted part moves
+            if not (stays and re.match(r"\s*,?\s*(?:which|that|it)\s+(?:goes|is going|moves|should go|must go|has to go)",
+                                       t[m.end():m.end() + 30])):
+                continue
+        if stays and kind == "any" and m.start() <= stays.start() + 2:
+            continue                          # "everything stays": not a part to move
         det = (m.group("det") or "").strip().split()
         det = det[0] if det else ""
-        plural = m.group("kind").endswith("s") and m.group("kind") not in ("parts",) or m.group("kind") == "parts"
+        word = m.group("kind")
+        plural = (word.endswith("s") and word not in ("parts",)) or word in ("parts", "everything")
         adj = m.group("adj")
         if adj in ("the", "a", "an", "both", "all", "each", "every", "two", "three", "of"):
             det, adj = adj, None
-        if adj in ("hex", "matching", "its", "their", "own", "same", "other"):
+        if adj in ("hex", "matching", "its", "their", "own", "same", "other", "remaining", "loose", "that", "this"):
             adj = None
         count: int | str = 1
         if plural or det in ("both", "all", "each", "every", "two", "three"):
             count = "all" if det in ("all", "each", "every", "") else _NUM.get(det, "all")
             if det in ("the",) and plural:
                 count = "all"
+        if det == "each" or (det == "every" and not plural):
+            count = "all"
         if re.search(r"\bof\s+the\s+\w+\s+$", t[m.start(): m.start("kind")]) and adj:
             count = 1                                  # "the smaller of the two bolts": one bolt
         w = Want(kind, _size(m.group("size"), m.group("mm"), kind), _adj_select(adj), count, pos=m.start("kind"))
@@ -168,51 +222,46 @@ def parse_instruction(text: str) -> list[Want]:
             if ps:
                 skip.append(ps.span())
         parts.append(w)
-    # drop part words that belong to a seat phrase ("the hole that matches its size" has none; "the bolt's hole" ok)
-    seats = []
-    for m in _SEAT_RE.finditer(t):
-        word = m.group("seat")
-        if word == "fixture" or any(a <= m.start("seat") < b for a, b in skip):
-            continue
-        if word in ("tray", "bin", "box"):
-            seats.append((m.start("seat"), "tray"))
-            continue
-        kind = "pocket" if any(k in word for k in ("pocket", "recess", "socket")) else "hole"
-        size = _size(m.group("size"), m.group("mm"), "")
+    # "the shorter one": the kind of the part named just before
+    for m in _ONE_RE.finditer(t):
         sel = _adj_select(m.group("adj"))
-        seat = "match"
-        if size is not None:
-            seat = (BOLT_SEAT if kind == "hole" else NUT_SEAT).get(size, "match")
-        elif sel is not None:
-            order = BORES if kind == "hole" else POCKETS
-            seat = {"small": order[0], "middle": order[1], "large": order[2]}[sel]
-        seats.append((m.start("seat"), seat if seat != "match" else "match:" + kind))
+        if m.group("adj") not in ("other", "remaining", "second") and sel is None:
+            continue
+        prev = [w for w in parts if w.pos < m.start()]
+        if not prev or any(abs(w.pos - m.end()) < 3 for w in parts):
+            continue
+        parts.append(Want(prev[-1].kind, None, sel, 1, pos=m.start("adj")))
+    parts.sort(key=lambda w: w.pos)
+    seats = [(p_, s_) for p_, s_ in seats if not any(a <= p_ < b for a, b in skip)]
     if not parts:
         return []
+    # a washer put onto a standing bolt: the bolt is the base, not a part to move
+    on_bolt = _ON_BOLT_RE.search(t) and not any(s_ != "tray" or True for _, s_ in seats if s_ != "match:any") \
+        and not [s_ for _, s_ in seats if s_ in ("tray",) or s_.startswith(("bore", "hex", "match:hole", "match:pocket"))]
+    if on_bolt:
+        washers = [w for w in parts if w.kind == "washer"]
+        if washers:
+            w = washers[0]
+            w.seat, w.on = "on_bolt", "bolt"
+            return [w]
     # each part takes the first seat after it (before the next part's seat), else the last seat before it
     for i, w in enumerate(parts):
-        after = [s for p, s in seats if w.pos < p]
-        before = [s for p, s in seats if p < w.pos]
-        # "Put the bolt and the washer in the tray": a part with no seat before the next part shares the next seat
-        seat = after[0] if after else (before[-1] if before else ("tray" if not seats else seats[-1][1]))
+        after = [s_ for p_, s_ in seats if w.pos < p_]
+        before = [s_ for p_, s_ in seats if p_ < w.pos]
+        nxt = parts[i + 1].pos if i + 1 < len(parts) else 10 ** 6
+        # "Shorter bolt to the tray, longer bolt into the M24 bore": a seat right after the part (before the next
+        # part) is its own; otherwise the next seat (shared: "the bolt and the washer in the tray"), else the last one
+        own = [s_ for p_, s_ in seats if w.pos < p_ < nxt]
+        seat = own[0] if own else (after[0] if after else (before[-1] if before else "tray"))
+        if not seats:
+            seat = "tray"
         w.seat = seat
-    # "through the washer": the bolt goes on the washer (a stacked goal over bore_m30)
-    if re.search(r"\b(through|onto|on top of|over|on)\s+(?:the\s+)?washer", t):
+    # "through the washer" / "through it": the bolt stands in the washer's hole, on the washer
+    if re.search(r"\b(through|onto|on top of|over|on)\s+(?:the\s+)?washer", t) or \
+            (re.search(r"\bthrough\s+(?:it|its\s+hole|the\s+ring)\b", t) and any(w.kind == "washer" for w in parts)):
         for w in parts:
             if w.kind == "bolt":
                 w.on = "washer"
-    # a washer mentioned only as the thing a bolt goes through still needs its own goal (first)
-    for w in parts:
-        if w.kind == "washer" and w.seat.startswith("match"):
-            w.seat = WASHER_SEAT
-    stack_bolt = next((w for w in parts if w.on == "washer"), None)
-    if stack_bolt is not None:
-        washer = next((w for w in parts if w.kind == "washer"), None)
-        if washer is not None:
-            if washer.seat in BORES:
-                stack_bolt.seat = washer.seat
-            elif stack_bolt.seat in BORES:
-                washer.seat = stack_bolt.seat
     if _STANDING_RE.search(t):
         for w in parts:
             if w.kind in ("bolt", "any") and w.seat == "tray":
@@ -312,7 +361,14 @@ def kind_scores(d: dict) -> dict[str, float]:
             nut = (1.0 if D >= 0.040 or hole < 0.25 else 0.5) * (1.0 if round_ else 0.6)
         elif 0.033 <= D < 0.036 and hole < 0.2:
             nut = 0.4
+    if washer >= 1.0 and 0.055 <= D <= 0.072 and hole < 0.30:
+        nut = max(nut, 0.4)         # the M36 nut (55 mm across flats, hole 0.18-0.27) reads close to the M33 washer
     if on_edge and bolt < 1.0:
+        nut = max(nut, 0.6)
+    # 38-55 mm long and thin: shorter than any lying kit bolt (the M16x50 lies 58-67 mm in the survey), as long as a
+    # nut standing on a flat (M24-M36 across corners 42-64 mm) - judged run #158 lost the M30 nut this way
+    if 0.038 < L < 0.055 and W < 0.034 and hole < 0.1:
+        bolt = min(bolt, 0.5)
         nut = max(nut, 0.6)
     # "any" (e.g. "all parts but the bolt"): as likely a task part as its best kind
     return {"bolt": bolt, "nut": nut, "washer": washer, "any": max(bolt, nut, washer)}
@@ -339,6 +395,31 @@ def _metric(d: dict, kind: str) -> float:
 
 
 # ------------------------------------------------------------------ 2. goal images
+def _side_offset(cam, rgb: np.ndarray, fixture_pose, span: int = 14) -> tuple[float, float]:
+    """Pixel shift of a side camera from its nominal pose (episodes jitter it +-1.5 cm / 1.5 deg, the eval profile
+    more): slide the fixture's projected silhouette (pose from the wrist fit, which is exact) over the cyan pixels."""
+    import cv2
+    from . import perception
+    T, f = cam
+    S = perception.SCALE
+    obs = cv2.resize(perception.cyan_mask(rgb), None, fx=S, fy=S, interpolation=cv2.INTER_NEAREST)
+    model = perception._shape_mask(T, f, tuple(fixture_pose), obs.shape)
+    if model.sum() < 20 or obs.sum() < 20:
+        return (0.0, 0.0)
+    best, arg = -1.0, (0, 0)
+    H, W = obs.shape
+    for dy in range(-span, span + 1):
+        for dx in range(-span, span + 1):
+            sh = np.zeros_like(model)
+            ys, yd = (slice(max(0, -dy), H - max(0, dy)), slice(max(0, dy), H - max(0, -dy)))
+            xs, xd = (slice(max(0, -dx), W - max(0, dx)), slice(max(0, dx), W - max(0, -dx)))
+            sh[yd, xd] = model[ys, xs]
+            inter = float((sh & obs).sum()); uni = float((sh | obs).sum()) or 1.0
+            if inter / uni > best:
+                best, arg = inter / uni, (dx, dy)
+    return (arg[0] / S, arg[1] / S)
+
+
 def seat_world(fixture_pose, seat: str) -> tuple[float, float, float]:
     from . import geom
     s = geom.G()["seats_in_fixture_frame"][seat]
@@ -355,6 +436,8 @@ class GoalEvidence:
     cams: dict[str, tuple[np.ndarray, float]]
     fixture_pose: tuple | None = None
     seat_change: dict[str, float] = field(default_factory=dict)
+    offsets: dict[str, tuple[float, float]] = field(default_factory=dict)   # side-camera jitter, pixels
+    dark: dict[str, np.ndarray] = field(default_factory=dict)               # robot / shadow pixels (step 0)
 
     @classmethod
     def from_images(cls, cur: dict[str, np.ndarray], goal: dict[str, np.ndarray], joint_pos, fixture_pose=None):
@@ -373,6 +456,15 @@ class GoalEvidence:
             T = geom.wrist_camera(joint_pos) if name == "wrist" else geom.side_camera(name)
             cams[name] = (T, geom.focal(name))
         ev = cls(masks, cams, fixture_pose)
+        for name in masks:
+            ev.dark[name] = np.asarray(cur[name]).max(axis=2) < 60
+        if fixture_pose is not None:
+            for name in ("left", "right"):
+                if name in cams:
+                    try:
+                        ev.offsets[name] = _side_offset(cams[name], np.asarray(cur[name]), fixture_pose)
+                    except Exception:  # pragma: no cover
+                        pass
         if fixture_pose is not None:
             ev.seat_change = {s: ev.change_at(seat_world(fixture_pose, s), 0.018 if s != "tray" else 0.04)
                               for s in (*BORES, *POCKETS, "tray")}
@@ -388,6 +480,8 @@ class GoalEvidence:
             if depth[0] <= 0:
                 continue
             u, v = uv[0]
+            du, dv = self.offsets.get(name, (0.0, 0.0))
+            u, v = u + du, v + dv
             r = max(4.0, f * radius / depth[0])
             if not (r <= u < 640 - r and r <= v < 360 - r):
                 continue
@@ -397,6 +491,9 @@ class GoalEvidence:
             y0, y1, x0, x1 = int(v - r), int(v + r) + 1, int(u - r), int(u + r) + 1
             yy, xx = np.mgrid[y0:y1, x0:x1]
             disc = (yy - v) ** 2 + (xx - u) ** 2 <= r * r
+            dk = self.dark.get(name)
+            if dk is not None and float(dk[y0:y1, x0:x1][disc].mean()) > 0.5:
+                continue                              # the arm (black) hides the spot in this camera
             best.append((name == "wrist", float(m[y0:y1, x0:x1][disc].mean())))
         if not best:
             return float("nan")
@@ -405,6 +502,47 @@ class GoalEvidence:
         # next to a goal part "move" (side cameras jitter), so a thin washer may read as staying - count words
         # ("both", "every") keep such parts instead (plan_goals)
         return wrist[0] if wrist else max(s for _, s in best)
+
+    def part_height(self, d: dict, top: float = 0.15, step: float = 0.005) -> float:
+        """How tall a goal part stands (metres), from its silhouette in the side cameras' change masks: the part is
+        gone from its start spot in the goal picture, so the changed pixels above its spot are the part itself. A
+        standing bolt is 60-120 mm, a nut on its flat 36-55, a lying nut 21-31, a washer 3-5. NaN when no side
+        camera sees the spot clearly (or the part does not move)."""
+        from . import geom
+        out = []
+        r_m = 0.5 * min(footprint(d), 0.05)
+        for name in ("left", "right"):
+            if name not in self.cams:
+                continue
+            T, f = self.cams[name]
+            du, dv = self.offsets.get(name, (0.0, 0.0))
+            hs = np.arange(0.0, top + 1e-9, step)
+            pts = np.array([[d["xy"][0], d["xy"][1], -0.187 + h] for h in hs])
+            uv, depth = geom.project(T, f, pts)
+            if (depth <= 0).any():
+                continue
+            m = self.masks[name]
+            col = []
+            for (u, v), z in zip(uv, depth):
+                u, v = u + du, v + dv
+                r = max(3.0, f * r_m / z)          # half-width of the part across the view
+                if not (r <= u < 640 - r and 2 <= v < 358):
+                    col.append(np.nan); continue
+                y0, y1, x0, x1 = int(v - 1), int(v + 2), int(u - r), int(u + r) + 1   # a thin row band
+                col.append(float(m[y0:y1, x0:x1].mean()))
+            col = np.asarray(col)
+            if np.isnan(col[:3]).any() or np.nanmax(col[:3]) < 0.3:
+                continue                      # the part's foot is not seen changing here
+            h, gap = 0.0, 0
+            for i, c in enumerate(col):
+                if c == c and c >= 0.3:
+                    h, gap = hs[i], 0
+                else:
+                    gap += 1
+                    if gap > 2:
+                        break
+            out.append(h)
+        return float(min(out)) if out else float("nan")
 
     def part_change(self, d: dict) -> float:
         r = 0.5 * footprint(d) + 0.004
@@ -428,6 +566,8 @@ def _pick(cands: list[dict], want: Want, kind: str, fixture_pose, ev: GoalEviden
     if want.size is not None and kind in ("bolt", "nut"):
         exact = [d for d in cands if size_of(d, kind) == want.size]
         cands = exact or sorted(cands, key=lambda d: abs(size_of(d, kind) - want.size))[:1]
+    elif want.size is not None and kind == "washer":      # "the M20 washer" (37 mm) vs the M33 (60 mm)
+        cands = sorted(cands, key=lambda d: abs(footprint(d) - (0.060 if want.size >= 30 else 0.037)))[:1]
     sel = want.select
     if sel in ("small", "large", "middle"):
         ranked = sorted(cands, key=lambda d: _metric(d, kind))
@@ -467,6 +607,10 @@ def _kind_of(d: dict) -> str:
     return max(ks, key=ks.get)
 
 
+def _washer_seat(d: dict) -> str:
+    return "bore_m16" if footprint(d) < 0.045 else WASHER_SEAT
+
+
 def _resolve_seat(seat: str, d: dict, kind: str, ev: GoalEvidence | None, taken: set) -> str:
     return _resolve_seat_src(seat, d, kind, ev, taken)[0]
 
@@ -485,12 +629,11 @@ def _resolve_seat_src(seat: str, d: dict, kind: str, ev: GoalEvidence | None, ta
 def _resolve_seat_inner(seat: str, d: dict, kind: str, ev: GoalEvidence | None, taken: set) -> tuple[str, str]:
     if kind == "any":
         kind = _kind_of(d)
-    if kind == "washer":
-        return WASHER_SEAT, "size"
     want_type = "pocket" if kind == "nut" else "hole"
     if seat.endswith(":pocket") and kind == "bolt":
         want_type = "pocket"
-    own = seat_for(kind, size_of(d, kind))
+    # a washer lies over a hole: the M33 over the 35 mm bore, a small (M20) one over the 20 mm bore
+    own = _washer_seat(d) if kind == "washer" else seat_for(kind, size_of(d, kind))
     if ev is not None and ev.seat_change:
         group = BORES if want_type == "hole" else POCKETS
         filled = [s for s in ev.filled(group) if s not in taken]
@@ -544,25 +687,158 @@ def plan_goals(instruction: str, dets: list[dict], fixture_pose=None, goal_image
         for i, w in enumerate(wants):
             if slots[i] or (fallback and ev is None):
                 continue
-            if w.on == "washer":
-                base = next((g for g in done if g.get("kind") == "washer" and g.get("seat") in BORES), None)
-                if base is None:
-                    continue
-                w = replace(w, seat=base["seat"])
             slots[i] = _plan_want(w, dets, fixture_pose, ev, used, taken, fallback, named,
+                                  negated_kinds(instruction),
                                   prefer_compact_nut=nut_first and i == 0)
+    if ev is not None:
+        _fill_seats(wants, slots, dets, ev, used, taken, instruction)
     for sl in slots:
         goals += sl
+    _swap_by_size(goals, ev)
+    # a washer onto a standing bolt: seat None, on = the bolt's detection (skill_washer's goal)
+    for g in goals:
+        if g["seat"] == "on_bolt":
+            rest = [d for d in dets if d is not g["part"] and math.dist(d["xy"], g["part"]["xy"]) > 0.03]
+            # the standing bolt: seen from above it is its head and tip (round, 35-60 mm), the goal picture
+            # shows a change there (the washer lands on it); clutter is smaller and stays
+            def boltness(d):
+                ks = kind_scores(d)
+                ch = ev.part_change(d) if ev is not None else 0.0
+                return (ks["washer"] < 1.0, (ch if ch == ch else 0.0) > MOVED, ks["bolt"] + 0.5 * ks["nut"], footprint(d))
+            base = max(rest, key=boltness, default=None)
+            g["seat"], g["on"], g["base"] = None, base, base
+    goals = [g for g in goals if not (g["seat"] is None and g.get("on") is None)]
+    # a bolt through the washer stands in the washer's hole
+    wseat = next((g["seat"] for g in goals if g["kind"] == "washer" and str(g["seat"]).startswith("bore")), None)
+    if wseat is None:
+        wseat = next((g["seat"] for g in done if g.get("kind") == "washer" and g.get("seat") in BORES), None)
+    for g in goals:
+        if g.get("on") == "washer" and wseat:
+            g["seat"] = wseat
+    _swap_washer_bolt(goals, ev)
     if refine_bores and not done and len(wants) == len(goals) == 1 and original_evidence is not None:
         w, g = wants[0], goals[0]
         if (w.kind == "bolt" and w.count == 1 and w.size is None and w.select is None
-                and w.seat in ("match", "match:hole") and g["seat"] in BORES and g["seat_from"] == "size"):
+                and w.seat in ("match", "match:hole") and g["seat"] in BORES and g.get("seat_from") == "size"):
             source = g["part"]
             moving = [d for d in dets if footprint(d) > 0.025 and original_evidence.part_change(d) > MOVED]
             if (len(moving) == 1 and moving[0] is source
                     and all(d is source or math.dist(d["xy"], source["xy"]) >= 0.05 for d in dets)):
                 g["refine_bore"] = True
     return goals
+
+
+SEAT_FILL = 0.3
+# expected survey footprints (length, width): a lying bolt; a nut lying flat / standing on a flat
+_BOLT_FOOT = {16: (0.060, 0.020), 24: (0.092, 0.042), 30: (0.115, 0.050)}
+_NUT_THICK = {24: 0.0215, 30: 0.0256, 36: 0.031}
+
+
+def _fit_cost(d: dict, kind: str, seat: str) -> float:
+    L, W = d["length"], d["width"]
+    size = int(seat.split("_m")[-1]) if "_m" in str(seat) else None
+    if kind == "bolt" and size in _BOLT_FOOT:
+        l0, w0 = _BOLT_FOOT[size]
+        return abs(L - l0) + abs(W - w0)
+    if kind == "nut" and size in NUT_D:
+        D = NUT_D[size]
+        return min(abs(L - D) + abs(W - D), abs(L - 0.95 * D) + abs(W - _NUT_THICK[size]))
+    return float("nan")
+
+
+HEIGHT_MARGIN = 0.012
+
+
+def _height(ev, d) -> float:
+    if ev is None or not hasattr(ev, "part_height"):
+        return float("nan")
+    if "_h" not in d:
+        try:
+            d["_h"] = ev.part_height(d)
+        except Exception:  # pragma: no cover
+            d["_h"] = float("nan")
+    return d["_h"]
+
+
+def _taller(ev, a: dict, b: dict) -> bool:
+    """a stands clearly taller than b in the side cameras (NaN: unknown -> False)."""
+    ha, hb = _height(ev, a), _height(ev, b)
+    return ha == ha and hb == hb and ha > hb + HEIGHT_MARGIN
+
+
+def _swap_by_size(goals: list[dict], ev=None) -> None:
+    """A bolt goal and a nut goal whose parts both read unsure of their kind (judged-like seed: the M16 bolt 56 x 29
+    mm reads as a nut on its flat, the nut seen 31 x 27 mm as nothing): swap the parts when they fit the other
+    goal's seat clearly better by size."""
+    for a in goals:
+        for b in goals:
+            if a is b or a["kind"] != "bolt" or b["kind"] != "nut" or a.get("on") or b.get("on"):
+                continue
+            if kind_scores(a["part"])["bolt"] >= 1.0 or kind_scores(b["part"])["nut"] >= 1.0:
+                continue
+            now = _fit_cost(a["part"], "bolt", a["seat"]) + _fit_cost(b["part"], "nut", b["seat"])
+            swp = _fit_cost(b["part"], "bolt", a["seat"]) + _fit_cost(a["part"], "nut", b["seat"])
+            if swp == swp and now == now and swp < 0.8 * now:
+                a["part"], b["part"] = b["part"], a["part"]
+            # (no height tie-break here: a lying M16 is lower than a nut standing on its flat)
+
+
+def _swap_washer_bolt(goals: list[dict], ev) -> None:
+    """A washer goal and a bolt goal whose parts both read unsure (a washer half hidden, a bolt seen end-on): the
+    washer lies flat, the bolt stands or lies 16-30 mm high - if the washer goal's part stands clearly taller in the
+    side cameras than the bolt goal's, they are swapped."""
+    for a in goals:
+        for b in goals:
+            if a is b or a["kind"] != "washer" or b["kind"] != "bolt":
+                continue
+            if kind_scores(a["part"])["washer"] >= 1.0 or kind_scores(b["part"])["bolt"] >= 1.0:
+                continue
+            if _taller(ev, a["part"], b["part"]):
+                a["part"], b["part"] = b["part"], a["part"]
+
+
+def _fill_seats(wants, slots, dets, ev, used: set, taken: set, instruction: str) -> None:
+    """The goal picture shows a hole / pocket filling that no goal targets (judged run #158: hex_m30 0.88, the nut
+    on its flat taken for a bolt candidate, no nut goal): give it the best remaining part the goal picture shows
+    moving - nut-like for a pocket, bolt-like (or the washer) for a hole. Never a part shown staying (a decoy, the
+    clutter), never a kind the instruction excludes."""
+    negated = negated_kinds(instruction)
+    words = (instruction or "").lower().split()
+    if "only" in words:
+        negated |= {"bolt", "nut", "washer"} - {w.kind for w in wants}
+    targeted = set(taken) | {g["seat"] for sl in slots for g in sl if g.get("seat")}
+    for group, kind in ((POCKETS, "nut"), (BORES, "bolt")):
+        if kind in negated:
+            continue
+        open_ = sorted((s_ for s_ in group if ev.seat_change.get(s_, 0.0) >= SEAT_FILL and s_ not in targeted),
+                       key=lambda s_: -ev.seat_change[s_])
+        for _ in range(len(open_)):
+            cands = []
+            for d in dets:
+                if id(d) in used or footprint(d) < 0.012:      # a partly seen bolt can be 17 mm
+                    continue
+                ch = ev.part_change(d)
+                ks = kind_scores(d)
+                if not ch > MOVED or any(ks[k] >= 1.0 and ks[k] > ks[kind] for k in negated if k != "any"):
+                    continue
+                if kind == "nut" and (ks["washer"] >= 1.0 or ks["bolt"] >= 1.0 and ks["nut"] < 0.4):
+                    continue           # a sure washer / sure bolt does not go in a pocket
+                cands.append((ks[kind], ch, d))
+            if not cands or not open_:
+                break
+            score, ch, d = max(cands, key=lambda c: (c[0], c[1]))
+            k = "washer" if kind == "bolt" and kind_scores(d)["washer"] >= 1.0 else kind
+            own = seat_for(k, size_of(d, k)) if k != "washer" else _washer_seat(d)
+            seat = own if own in open_ else open_[0]
+            open_.remove(seat)
+            used.add(id(d))
+            targeted.add(seat)
+            g = {"part": d, "seat": seat, "kind": k, "size": size_of(d, k) if k != "washer" else 33, "filled": True}
+            i = next((i for i, w in enumerate(wants) if not slots[i] and w.kind in (k, "any")), None)
+            if i is None:
+                slots.append([g])
+            else:
+                slots[i] = [g]
 
 
 TRACK_R = 0.05
@@ -608,6 +884,34 @@ def _seat_ok(w: Want, seat: str) -> bool:
     if w.seat == "tray" or seat == "tray":
         return w.seat == seat
     return not w.seat.startswith("match") and w.seat == seat or w.seat.startswith("match") and seat != "tray"
+
+
+def _size_metric(d: dict, kind: str) -> float:
+    return d["length"] if kind == "bolt" else math.sqrt(max(d["length"], 1e-4) * max(d["width"], 1e-4))
+
+
+def _pair_seats(chosen: list[dict], w: Want, ev, taken: set) -> dict:
+    """"Each nut into the pocket that fits it": pair the parts and the seats by size rank, so two nuts never swap
+    pockets because one of them looks a size off. Seats: the goal picture's filled ones of that type if they are
+    exactly as many, else each part's own size seats when they differ."""
+    if not w.seat.startswith("match") or w.kind not in ("bolt", "nut"):
+        return {}
+    group = POCKETS if w.kind == "nut" else BORES
+    seats = [s_ for s_ in group if s_ not in taken]
+    if ev is not None and ev.seat_change:
+        filled = [s_ for s_ in ev.filled(group) if s_ not in taken]
+        if len(filled) == len(chosen):
+            seats = filled
+        else:
+            return {}
+    else:
+        own = sorted({seat_for(w.kind, size_of(d, w.kind)) for d in chosen}, key=group.index)
+        if len(own) != len(chosen):
+            return {}
+        seats = own
+    seats = sorted(seats, key=group.index)              # groups are listed smallest first
+    parts = sorted(chosen, key=lambda d: _size_metric(d, w.kind))
+    return {id(d): s_ for d, s_ in zip(parts, seats)}
 
 
 def _sure_kind(d: dict, w: Want) -> bool:
@@ -678,11 +982,19 @@ def _size_selection_confirmed(d: dict, w: Want, candidates: list[dict], ev: Goal
 
 
 def _plan_want(w: Want, dets, fixture_pose, ev, used: set, taken: set, fallback: bool, named: set,
-               prefer_compact_nut: bool = False) -> list[dict]:
+               negated: set = frozenset(), prefer_compact_nut: bool = False) -> list[dict]:
     goals: list[dict] = []
     if True:
         n = {"all": 99}.get(w.count, w.count) if isinstance(w.count, str) else int(w.count)
         cands = _candidates(dets, w.kind, used)
+        if w.kind == "any" and negated:        # "everything except the bolt": never a part that reads as the bolt
+            looks = [d for d in dets if _kind_of(d) in negated or any(kind_scores(d)[k] >= 1.0 for k in negated)]
+            # ... unless the goal picture shows that one stays and this one moves (a nut on edge can read as a bolt)
+            stays = ev is not None and any(ev.part_change(d) < STAYS for d in looks)
+            cands = [d for d in cands if d not in looks or (stays and ev.part_change(d) > MOVED)]
+        if (w.select in ("small", "large", "middle") or w.size is not None) and w.kind in ("bolt", "nut", "washer"):
+            # a comparative or a size picks among every part of the kind, sure or not (the small washer reads weak)
+            cands = [d for d in dets if id(d) not in used and kind_scores(d)[w.kind] >= 0.4] or cands
         if w.kind != "any":
             rivals = named - {w.kind, "any"}
             mine = [d for d in cands if all(kind_scores(d)[k] <= kind_scores(d)[w.kind] for k in rivals)]
@@ -692,13 +1004,13 @@ def _plan_want(w: Want, dets, fixture_pose, ev, used: set, taken: set, fallback:
         comparison_pool = cands
         if size_comparison:
             comparison_pool = list(cands)
-            # An edge-on part can be too weak to grasp from the survey but still provide a size comparison.
+            # Weak detections and parts assigned to an earlier goal can still establish the size comparison.
             for d in dets:
-                if id(d) in used or d in cands:
+                if d in cands:
                     continue
                 scores = kind_scores(d)
                 strength = scores[w.kind]
-                if 0.4 <= strength < 1.0 and all(scores[k] <= strength for k in rivals):
+                if strength >= 0.4 and (strength < 1.0 or id(d) in used) and all(scores[k] <= strength for k in rivals):
                     comparison_pool.append(d)
         if (w.count == "all" or (isinstance(w.count, int) and w.count > 1)) and w.kind in ("nut", "washer", "bolt"):
             pool = [d for d in dets if id(d) not in used]
@@ -735,16 +1047,27 @@ def _plan_want(w: Want, dets, fixture_pose, ev, used: set, taken: set, fallback:
                 cands = fits
         if ev is not None:
             cands = [d for d in cands if not ev.part_change(d) < STAYS or _sure_kind(d, w) or exact]
+        if ev is not None and w.select in ("small", "large", "middle") and w.kind != "any" and len(cands) < 2:
+            # "the shorter bolt" implies two bolts: a partly seen one (a few cm, no sure kind) that the goal picture
+            # moves is the other one
+            extra = [d for d in dets if id(d) not in used and d not in cands and footprint(d) > 0.02
+                     and max(kind_scores(d)[k] for k in ("bolt", "nut", "washer")) < 1.0 and ev.part_change(d) > MOVED
+                     and all(kind_scores(d)[k] <= kind_scores(d)[w.kind] for k in named - {w.kind, "any"})]
+            cands = cands + extra
         chosen = _pick(cands, w, w.kind, fixture_pose, ev, n)
         if w.count != "all" and isinstance(w.count, int) and w.count > 1:
             chosen = chosen[: w.count]
+        paired = _pair_seats(chosen, w, ev, taken) if len(chosen) > 1 else {}
         # several of the same kind: bigger first is not better in general; keep nearest-to-robot first (shorter moves)
         for d in sorted(chosen, key=lambda d: math.dist(d["xy"], (0.0, 0.0))) if len(chosen) > 1 else chosen:
             kind = w.kind if w.kind != "any" else _kind_of(d)
             size = size_of(d, kind) if kind != "washer" else 33
             if named_size and size != w.size:
                 continue
-            seat, seat_from = _resolve_seat_src(w.seat, d, kind, ev, taken)
+            if id(d) in paired:
+                seat, seat_from = paired[id(d)], "size"
+            else:
+                seat, seat_from = _resolve_seat_src(w.seat, d, kind, ev, taken)
             if (size_comparison or named_size) and seat_from == "evidence" and int(seat[-2:]) < size:
                 seat, seat_from = _resolve_seat_src(w.seat, d, kind, None, taken)
             if size_comparison and not _size_selection_confirmed(d, w, comparison_pool, ev, seat, seat_from):
@@ -777,7 +1100,7 @@ def _by_evidence(cands: list[dict], dets: list[dict], used: set, ev: GoalEvidenc
     unknown = [d for d in cands if not ch[id(d)] == ch[id(d)] or STAYS <= ch[id(d)] <= MOVED]   # nan: not in view
     if unknown:
         return unknown
-    return [d for d in dets if id(d) not in used and ch[id(d)] > MOVED and footprint(d) > 0.025]
+    return [d for d in dets if id(d) not in used and ch[id(d)] > MOVED and footprint(d) > 0.015]
 
 
 def _from_evidence(dets: list[dict], ev: GoalEvidence | None, taken0=(), n_done: int = 0) -> list[dict]:

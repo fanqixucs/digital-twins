@@ -26,7 +26,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 DEFAULT_ENGINE = Path("/Users/emilijatashevska/Documents/Reality Check/contestant-pack/engine")
-PACKS = [REPO / "eval" / "hidden_suite", REPO / "training" / "vlm" / "packs"]
+PACKS = [REPO / "eval" / "hidden_suite", REPO / "eval" / "swap_pack", REPO / "training" / "vlm" / "packs"]
 SURVEY_Q = (-2.907, -1.663, -1.732, -1.318, 1.571, 0.627)
 
 
@@ -34,7 +34,7 @@ def _jobs(seeds, only):
     import fnmatch
     out = []
     for pack in PACKS:
-        for p in sorted(pack.glob("*.json")):
+        for p in sorted(pack.glob("*.json")) if pack.is_dir() else []:
             if only and not any(fnmatch.fnmatch(p.stem, o) for o in only):
                 continue
             out += [(str(pack), p.stem, s) for s in seeds]

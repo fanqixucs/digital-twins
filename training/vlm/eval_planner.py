@@ -35,6 +35,9 @@ GROUPS = {
     "x06": "odd wording",
     "x10": "2 seats", "x11": "2 seats", "x12": "2 seats",
 }
+TASK_GROUPS = {"h16_swap_bolt": "swapped size", "h17_swap_bolt_ev": "swapped size", "h_swap_nut": "swapped size",
+               "h16_washer_over_bore": "washer over bore", "h17_bolt_through_washer": "bolt through washer",
+               "h18_washer_on_standing_bolt": "washer on standing bolt"}
 MODES = ("rule", "vlm", "empty", "fallback", "superset", "h-vlm", "h-empty", "h-fallback", "h-superset")
 
 
@@ -74,13 +77,13 @@ def score(a):
         req = C.request(s, dets, side_views=not a.no_side)
         rep = replies.get(s["name"])
         vlm = V.parse_reply(rep["text"], req) if rep else None
-        hyb = V.refine(vlm, ev)
-        row = {"name": s["name"], "task": s["task_id"], "group": GROUPS.get(s["task_id"][:3], "?"),
+        row = {"name": s["name"], "task": s["task_id"], "group": TASK_GROUPS.get(s["task_id"]) or GROUPS.get(s["task_id"][:3], "?"),
                "instruction": s["instruction"], "detectable": C.score(s, [])["detectable"],
                "secs": rep["secs"] if rep else None, "reply": rep["text"] if rep else None,
                "truth": C.truth_set(s), "contradicts": V.contradicts(rule, ev), "rule_error": s.get("rule_error")}
         for m in MODES:
-            goals, src = V.choose(rule, hyb if m.startswith("h-") else vlm, ev, m.removeprefix("h-"))
+            goals, src = V.choose(rule, vlm, ev, m.removeprefix("h-"), text=s["instruction"].lower(),
+                                  refine_seats=m.startswith("h-"))
             sc = C.score(s, goals)
             row[m] = sc["ordered"]
             row[m + "_plan"] = sc["plan"]

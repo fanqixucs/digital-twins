@@ -95,7 +95,9 @@ def restack(text: str, goals: list[dict], dets=()) -> list[dict]:
     stacked goal {washer, seat None, on: bolt}; never a tray goal for that bolt (moving it fails the task)."""
     t = (text or "").lower()
     dets = list(dets or ())
-    if ON_BOLT.search(t) and not re.search(r"\b(tray|hole|bore|pocket|fixture)\b", t):
+    stack = next((g for g in goals if g.get("kind") == "washer" and g.get("seat") is None
+                  and isinstance(g.get("on"), dict)), None)
+    if stack is None and ON_BOLT.search(t) and not re.search(r"\b(tray|hole|bore|pocket|fixture)\b", t):
         w = next((g["part"] for g in goals if g.get("kind") == "washer"), None)
         b = next((g["part"] for g in goals if g.get("kind") == "bolt"
                   and not g["part"].get("cut") and _bolt_candidate(g["part"])), None)
@@ -118,8 +120,9 @@ def restack(text: str, goals: list[dict], dets=()) -> list[dict]:
     for g in goals:
         if g.get("kind") == "washer":
             taken = [h["part"] for h in goals if h is not g]
+            base = g["on"] if g is stack else None
             # parts of the other goals last: the planner may have swapped the washer and the bolt
-            g = {**g, "alts": sorted((d for d in dets if not _same(d, g["part"])),
+            g = {**g, "alts": sorted((d for d in dets if not _same(d, g["part"]) and not _same(d, base)),
                                      key=lambda d: (not any(_same(d, x) for x in taken), _ringness(d)), reverse=True)}
         out.append(g)
     return out
