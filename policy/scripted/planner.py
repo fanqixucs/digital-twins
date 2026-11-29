@@ -963,7 +963,7 @@ def _size_selection_confirmed(d: dict, w: Want, candidates: list[dict], ev: Goal
         images = ev.ev if isinstance(ev, _Tracked) else ev       # tracking is not evidence of a goal part
         # the goal picture itself moves this part and keeps every other candidate of the kind: it is the one
         # (a decoy never moves in the goal picture)
-        if images.part_change(d) > MOVED and all(p is d or images.part_change(p) < STAYS for p in candidates):
+        if images.part_change(d) > MOVED and all(p is d or not images.part_change(p) > MOVED for p in candidates):
             return True
     own = seat_for(w.kind, size_of(d, w.kind))
     if ev is not None and w.kind == "bolt" and w.select == "small" and seat_from in ("text", "evidence") and seat in BORES \
@@ -974,7 +974,9 @@ def _size_selection_confirmed(d: dict, w: Want, candidates: list[dict], ev: Goal
         if images.filled(BORES) == [seat] and images.part_change(d) > MOVED \
                 and all(p is d or images.part_change(p) < STAYS for p in candidates):
             return True
-    if ev is None or any(other is not d for other in candidates) or not ev.part_change(d) > MOVED:
+    # (a part no camera sees changing - NaN, e.g. far out on the table - may still be confirmed by its seat; one
+    # the goal picture shows staying may not)
+    if ev is None or any(other is not d for other in candidates) or ev.part_change(d) < STAYS:
         return False
     # A lone detection can satisfy an extreme size if the matching destination independently confirms it.
     group = BORES if w.kind == "bolt" else POCKETS
