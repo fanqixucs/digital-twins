@@ -1,11 +1,12 @@
-# Status (Sun 29 Nov, 01:00)
+# Status (Sun 29 Nov, 01:30)
 
 ## Where we are (Sun 01:00)
 - **Best: 54.42, run #179** (#14 of 20). Submitted `5076e84` (`emilija/integrate6`) + model `digital-twins-rc/scripted@bf74843` (includes Qwen3-VL-8B).
   - tray 106.1, fixture 60.9
   - hidden 39.2 / 3.7 / 77.2 / 58.8
 - **Hidden 2 (stuck at 3.69 in every run)** is most likely "stand the bolt upright in the tray": the policy always laid the bolt down. Our own test packs reproduce the exact partial score.
-- **Next candidate: `emilija/integrate12` @ `4669696`** = `emilija/integrate6` plus:
+- **Next candidate: `emilija/integrate14` @ `ccf2fd6`** (supersedes `integrate12`; adds pocket v4 (pockets 40/40 locally), the planner's review retry, and hole v6 (fewer protective stops). Modal, 432 episodes, seeds 0-7: 353 successes, 3 stops vs 347 / 6 for `integrate12`; GPU smoke passes)
+- Previous candidate: `emilija/integrate12` @ `4669696` = `emilija/integrate6` plus:
   - "stand the bolt upright in the tray" for M16/M24/M30
   - leaning/standing bolt handling
   - the teammate's PRs #8-#12, reconciled
