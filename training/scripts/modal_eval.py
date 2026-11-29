@@ -16,16 +16,21 @@ Run from this folder using the pinned organiser pack:
     modal volume get reality-check evals/<name> ./evals                             # download videos + results
 
 Upload (selftest first, uploads only on ALL PASS; needs a WRITE token in the Modal 'huggingface' secret):
-    modal run modal_eval.py::upload --ckpt-tag stage1 --repo-id <hf-user-or-org>/<model-name>
+    modal run modal_eval.py::upload --ckpt-tag stage1 --repo-id <org>/<model> --eval-name <name>
+    modal run modal_eval.py::evaluate --model <org>/<model>@<full-HF-commit-SHA> --seeds 0-3
 
 Not the official check: their `practice run` tool uses the exact judged image. This is our faster loop.
 """
 
+import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
+import tempfile
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import modal
@@ -41,6 +46,62 @@ BACKBONE = "HuggingFaceTB/SmolVLM2-500M-Video-Instruct"
 GPU = os.environ.get("RC_EVAL_GPU", "L40S")
 IGNORE = ["**/__pycache__", "**/*.pyc"]
 
+
+def _git_provenance(repo: Path) -> dict:
+    def git(*args: str) -> str | None:
+        result = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
+        return result.stdout.strip() if result.returncode == 0 else None
+
+    status = git("status", "--porcelain")
+    return {"sha": git("rev-parse", "HEAD"), "dirty": None if status is None else bool(status)}
+
+
+def _utc_stamp(now: datetime) -> str:
+    return now.strftime("%Y%m%dT%H%M%SZ")
+
+
+def _checkpoint_source(ckpt_tag: str, ckpt: str) -> dict:
+    directory = Path(VOL_PATH, "train", ckpt_tag, "checkpoints", ckpt, "pretrained_model").resolve()
+    if not (directory / "config.json").is_file():
+        raise FileNotFoundError(f"no checkpoint at {directory}")
+    checkpoint = directory.parent.name
+    state = directory.parent / "training_state" / "training_step.json"
+    step = int(checkpoint) if checkpoint.isdecimal() else None
+    if step is None and state.is_file():
+        step = json.loads(state.read_text()).get("step")
+    config = directory / "train_config.json"
+    dataset = (json.loads(config.read_text()).get("dataset") or {}) if config.is_file() else {}
+    weights = directory / "model.safetensors"
+    digest = None
+    if weights.is_file():
+        sha256 = hashlib.sha256()
+        with weights.open("rb") as f:
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                sha256.update(chunk)
+        digest = sha256.hexdigest()
+    return {
+        "training_run_id": ckpt_tag, "checkpoint": checkpoint, "checkpoint_step": step, "weights_sha256": digest,
+        "dataset": {key: dataset.get(key) for key in ("repo_id", "revision", "root")},
+        "source_volume": "reality-check", "source_volume_path": str(directory),
+    }
+
+
+def _publication_tag(source: dict, now: datetime) -> str:
+    run = re.sub(r"[^A-Za-z0-9_-]+", "-", source["training_run_id"]).strip("-_") or "run"
+    step = source["checkpoint_step"]
+    return f"{run}-{_utc_stamp(now)}" + (f"-step{step}" if step is not None else "")
+
+
+def _eval_path(name: str) -> Path:
+    if not name or Path(name).name != name or name in (".", ".."):
+        raise ValueError("eval name must be a single directory name")
+    return Path(VOL_PATH, "evals", name)
+
+
+def _write_json(path: Path, data: dict) -> None:
+    path.write_text(json.dumps(data, indent=2) + "\n")
+
+
 image = (
     modal.Image.debian_slim(python_version="3.12")
     .apt_install("git", "ffmpeg", "libgl1", "libegl1", "libglib2.0-0", "libosmesa6")
@@ -55,6 +116,7 @@ image = (
         "MUJOCO_GL": "egl",
         "PYOPENGL_PLATFORM": "egl",
         "TOKENIZERS_PARALLELISM": "false",
+        **({"RC_POLICY_GIT": json.dumps(_git_provenance(REPO))} if modal.is_local() else {}),
     })
     .add_local_dir(PACK / "engine" / "rc_engine", "/pack/engine/rc_engine", ignore=IGNORE)
     .add_local_dir(PACK / "runner" / "rc_runner", "/pack/runner/rc_runner", ignore=IGNORE)
@@ -120,7 +182,7 @@ def _videos(journal_dir: Path, out_dir: Path, fps: float) -> list[str]:
 
 @app.function(gpu=GPU, cpu=8.0, memory=32768, volumes={VOL_PATH: volume}, secrets=[hf_secret], timeout=3 * 60 * 60)
 def evaluate(
-    ckpt_tag: str,
+    ckpt_tag: str = "",
     ckpt: str = "last",
     tasks: str = "bolt_to_tray,bolt_and_nut_to_fixture",
     seeds: str = "0-3",
@@ -128,28 +190,45 @@ def evaluate(
     max_steps: int = 0,         # 0 = full 1,200-step attempts
     video_every: int = 2,       # keep camera images every N steps for the videos
     name: str = "",
+    model: str = "",
 ):
     from huggingface_hub import snapshot_download
 
-    name = name or f"{ckpt_tag}-{ckpt}-{time.strftime('%H%M%S')}"
-    out = Path(VOL_PATH, "evals", name)
+    if bool(ckpt_tag) == bool(model):
+        raise ValueError("pass exactly one of --ckpt-tag or --model <repo_id>@<full HF commit SHA>")
+    now = datetime.now(timezone.utc)
+    source = _checkpoint_source(ckpt_tag, ckpt) if ckpt_tag else None
+    if model:
+        repo_id, _, revision = model.partition("@")
+        if not repo_id or not re.fullmatch(r"[0-9a-f]{40}", revision):
+            raise ValueError("--model must be <repo_id>@<full HF commit SHA>")
+        label = f"{repo_id.rsplit('/', 1)[-1]}-{revision[:8]}"
+        weights = Path(snapshot_download(repo_id, revision=revision))
+        if (weights / "provenance.json").is_file():
+            source = json.loads((weights / "provenance.json").read_text())
+    else:
+        label = f"{ckpt_tag}-{source['checkpoint']}"
+        weights = Path(tempfile.mkdtemp(prefix="rc-eval-weights-"))
+        (weights / "policy").symlink_to(source["source_volume_path"])
+        try:
+            backbone = snapshot_download(BACKBONE, local_files_only=True)
+        except Exception:
+            backbone = snapshot_download(BACKBONE)
+        (weights / "smolvlm2").symlink_to(backbone)
+    name = name or f"{label}-{_utc_stamp(now)}"
+    out = _eval_path(name)
     journal_dir = out / "journals"
-    journal_dir.mkdir(parents=True, exist_ok=True)
-
-    # /weights layout, exactly what our Hugging Face model repo will hold.
-    ckpt_dir = Path(VOL_PATH, "train", ckpt_tag, "checkpoints", ckpt, "pretrained_model")
-    if not (ckpt_dir / "config.json").is_file():
-        raise FileNotFoundError(f"no checkpoint at {ckpt_dir}")
-    weights = Path("/tmp/weights")
-    weights.mkdir(exist_ok=True)
-    (weights / "policy").symlink_to(ckpt_dir.resolve())
-    try:  # use the copy cached on the Volume first: works even if the HF token is missing or broken
-        backbone = snapshot_download(BACKBONE, local_files_only=True)
-    except Exception:
-        backbone = snapshot_download(BACKBONE)
-    (weights / "smolvlm2").symlink_to(backbone)
-    volume.commit()  # keep the backbone download cached
-    print(f"weights: policy -> {ckpt_dir}", flush=True)
+    out.mkdir(parents=True)
+    journal_dir.mkdir()
+    record = {
+        "eval_id": name, "started_at_utc": now.isoformat(), "model": model or None, "source": source,
+        "policy_git": json.loads(os.environ.get("RC_POLICY_GIT", "{}")),
+        "settings": {"tasks": tasks, "seeds": seeds, "actions_per_call": actions_per_call,
+                     "max_steps": max_steps, "video_every": video_every},
+        "result": None,
+    }
+    _write_json(out / "run.json", record)
+    volume.commit()
 
     engine = subprocess.Popen([sys.executable, "-m", "rc_engine"], cwd="/pack/engine",
                               stdout=open(out / "engine.log", "w"), stderr=subprocess.STDOUT)
@@ -189,6 +268,9 @@ def evaluate(
         if res.returncode:
             print(res.stderr[-4000:], flush=True)
         (out / "runner.txt").write_text(res.stdout + "\n" + res.stderr)
+        record["result"] = {"returncode": res.returncode, "runner_output": "runner.txt"}
+        _write_json(out / "run.json", record)
+        volume.commit()
         print(f"runner took {time.time() - t0:.0f}s", flush=True)
     finally:
         policy.terminate()
@@ -209,29 +291,39 @@ tags: [robotics, lerobot, smolvla, reality-check]
 
 Reality Check hackathon policy weights (team digital-twins). Mounted at `/weights` by the judging runner.
 
-- `policy/`: SmolVLA fine-tuned from [lerobot/smolvla_base](https://huggingface.co/lerobot/smolvla_base) (Apache-2.0)
-  on [w3joe/reality-check-dataset](https://huggingface.co/datasets/w3joe/reality-check-dataset) - run `{ckpt_tag}`, checkpoint `{ckpt}`.
+- `policy/`: SmolVLA fine-tuned from [lerobot/smolvla_base](https://huggingface.co/lerobot/smolvla_base) (Apache-2.0),
+  training run `{ckpt_tag}`, checkpoint `{ckpt}`. See [provenance.json](provenance.json) for dataset and source details.
 - `smolvlm2/`: unchanged copy of [{backbone}](https://huggingface.co/{backbone}) (Apache-2.0), SmolVLA's backbone,
   included because judging is offline. Its original model card is kept in `smolvlm2/README.md`.
 """
 
 
 @app.function(gpu=GPU, cpu=4.0, memory=32768, volumes={VOL_PATH: volume}, secrets=[hf_secret], timeout=60 * 60)
-def upload(ckpt_tag: str, repo_id: str, ckpt: str = "last"):
+def upload(ckpt_tag: str, repo_id: str, ckpt: str = "last", eval_name: str = ""):
     """Copy checkpoint + backbone into the /weights layout, run the organisers' selftest on exactly those files
     (offline), and only if it prints ALL PASS, upload them to a PUBLIC Hugging Face model repo."""
     import shutil
 
     from huggingface_hub import HfApi, snapshot_download
 
-    ckpt_dir = Path(VOL_PATH, "train", ckpt_tag, "checkpoints", ckpt, "pretrained_model")
-    if not (ckpt_dir / "config.json").is_file():
-        raise FileNotFoundError(f"no checkpoint at {ckpt_dir}")
-    stage = Path("/tmp/upload")
-    shutil.copytree(ckpt_dir.resolve(), stage / "policy")
-    shutil.copytree(snapshot_download(BACKBONE), stage / "smolvlm2", symlinks=False,
+    source = _checkpoint_source(ckpt_tag, ckpt)
+    now = datetime.now(timezone.utc)
+    tag = _publication_tag(source, now)
+    policy_git = json.loads(os.environ.get("RC_POLICY_GIT", "{}"))
+    provenance = {**source, "policy_git": policy_git, "published_at_utc": now.isoformat(), "tag": tag}
+    eval_dir = _eval_path(eval_name or tag)
+    evaluation = json.loads((eval_dir / "run.json").read_text()) if eval_name else None
+    if evaluation and (evaluation["model"] or evaluation["source"] != source):
+        raise ValueError(f"eval {eval_name!r} did not use this volume checkpoint")
+    stage = Path(tempfile.mkdtemp(prefix="rc-upload-"))
+    shutil.copytree(source["source_volume_path"], stage / "policy")
+    backbone = Path(snapshot_download(BACKBONE))
+    provenance["backbone"] = f"{BACKBONE}@{backbone.name}"
+    shutil.copytree(backbone, stage / "smolvlm2", symlinks=False,
                     ignore=shutil.ignore_patterns(".cache", "onnx"))  # ONNX exports: ~5.9 GB we never load
-    (stage / "README.md").write_text(MODEL_CARD.format(repo_id=repo_id, ckpt_tag=ckpt_tag, ckpt=ckpt, backbone=BACKBONE))
+    (stage / "README.md").write_text(MODEL_CARD.format(repo_id=repo_id, ckpt_tag=ckpt_tag,
+                                                      ckpt=source["checkpoint"], backbone=BACKBONE))
+    _write_json(stage / "provenance.json", provenance)
     for p in sorted(stage.rglob("*")):
         if p.is_file():
             print(f"  {p.relative_to(stage)}  {p.stat().st_size / 1e6:.1f} MB")
@@ -248,8 +340,21 @@ def upload(ckpt_tag: str, repo_id: str, ckpt: str = "last"):
     api = HfApi()
     api.create_repo(repo_id, repo_type="model", private=False, exist_ok=True)
     commit = api.upload_folder(repo_id=repo_id, folder_path=str(stage), repo_type="model",
-                               commit_message=f"{ckpt_tag} checkpoint {ckpt}")
-    print(f"\nUploaded: https://huggingface.co/{repo_id}\nRevision to submit: {commit.oid}", flush=True)
+                               commit_message=f"Publish {tag}",
+                               commit_description=json.dumps(provenance, indent=2))
+    model = f"{repo_id}@{commit.oid}"
+    print(f"\nUploaded: {model}\nRevision to submit: {commit.oid}", flush=True)
+    eval_dir.mkdir(parents=True, exist_ok=True)
+    record = {"model": model, "repo_id": repo_id, "revision": commit.oid, "tag": None,
+              "provenance": provenance, "eval": evaluation}
+    path = eval_dir / f"publication-{commit.oid}.json"
+    _write_json(path, record)
+    volume.commit()
+    api.create_tag(repo_id=repo_id, revision=commit.oid, tag=tag, repo_type="model")
+    record["tag"] = tag
+    _write_json(path, record)
+    volume.commit()
+    print(f"HF tag: {tag}\nRun record: {path}", flush=True)
 
 
 @app.function(secrets=[hf_secret], timeout=5 * 60)

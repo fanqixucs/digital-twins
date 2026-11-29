@@ -41,7 +41,9 @@ The judged repo must be **public**, Python only, with `manifest.json` at the roo
 This repo is private, so either make it public at submit time, or push the submitted commit to a fresh public repo:
 `git push <public-remote> HEAD:main`. The weights go in a **public, ungated** Hugging Face model repo, never in git.
 
-1. Pin the policy commit and HF revision. Download the exact model revision into a local directory outside this repo.
+1. Pin the policy commit and the full HF commit SHA, not `main` or a timestamp alone.
+   See [publishing weights](docs/04-work-packages.md#e-packaging-the-weights-for-weights) for tags and provenance.
+   Download the exact model revision into a local directory outside this repo.
    Keep the `policy/` and `smolvlm2/` safetensors and processor/tokenizer files, but omit unused `smolvlm2/onnx/`
    exports. If already present on HF, delete the ONNX files in the **next** model revision; excluding them from a
    local download or upload alone doesn't clean the remote snapshot. The judged policy does not use ONNX Runtime.
