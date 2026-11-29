@@ -26,9 +26,9 @@ from . import vlm_planner  # VLM goal planner hook: a no-op without /weights + G
 from . import goal_copy, perception_wide  # goal-copy / whole-table hook (emilija/goal-copy)
 
 try:
-    from ..safety import inside, limit_step
+    from ..safety import flange, inside, limit_step, recover_target
 except ImportError:  # pragma: no cover
-    from policy.safety import inside, limit_step
+    from policy.safety import flange, inside, limit_step, recover_target
 
 GRASP_Z = -0.0473      # gripperframe height (base frame) for lying bolts: measured from 258 successful sim demos
 GRASP_Z_WASHER = -0.054  # a 5 mm washer needs the pads lower (engine test: holds from -0.052 down)
@@ -150,6 +150,10 @@ def choose_target(dets: list[dict], instruction: str, kind: str | None = None, t
     return max(pool, key=lambda d: d["length"])
 
 
+LAG_GAP = 0.045            # m the measured flange may be behind the commanded one (free motion: under 0.02)
+LAG_CRAWL_STEPS = 60       # steps at LAG_CRAWL_STEP after the arm was held back, in chunks of LAG_CRAWL_CHUNK
+LAG_CRAWL_STEP = 0.004     # m of flange travel per step (0.08 m/s)
+LAG_CRAWL_CHUNK = 6
 SURVEY_RESYNC_HOLDS = 10   # holds of 4 steps (~2 s) at the survey pose before re-syncing the command
 
 class ScriptedTray(Policy):
@@ -234,12 +238,42 @@ class ScriptedTray(Policy):
         q[5] -= self.mount_offset
         return q
 
+    def _lagging(self, obs) -> bool:
+        """True when the arm is held back (fingers or a held part caught on something) while we keep moving its
+        target away: the measured flange is far behind the commanded one. When it comes free it then snaps to the
+        target faster than the 0.6 m/s stop (seen: 9 cm behind, protective stops at 0.66-0.80 m/s)."""
+        if self.cmd is None or self.phase == "done":
+            return False
+        gap = float(np.linalg.norm(flange(self.cmd) - flange(self._measured_joints(obs))))
+        if gap > LAG_GAP:
+            self._say(f"arm held back: flange {gap * 1000:.0f} mm behind its target; easing the target back")
+            self._lag_q = self._measured_joints(obs)
+            self._crawl = LAG_CRAWL_STEPS
+            return True
+        return False
+
     def _emit(self) -> dict:
         actions = []
-        while self.queue and len(actions) < CHUNK:
+        if getattr(self, "_lag", False):
+            # bring the target back to the arm, then carry on with the queued path at a crawl
+            for _ in range(CHUNK):
+                delta = recover_target(self._lag_q, self.cmd, 0.05)
+                if delta is None or not np.any(delta):
+                    break
+                self.cmd = self.cmd + delta
+                actions.append({"type": "joint_delta", "values": [float(v) for v in delta],
+                                "gripper": float(self.sent_gripper)})
+            if actions:
+                return {"type": "action_chunk", "actions": actions}
+        while self.queue and len(actions) < (LAG_CRAWL_CHUNK if getattr(self, "_crawl", 0) > 0 else CHUNK):
             q, g = self.queue.popleft()
             delta = np.clip(q - self.cmd, -0.05, 0.05)
             delta, ok = limit_step(self.cmd, delta)
+            if ok and getattr(self, "_crawl", 0) > 0:
+                self._crawl -= 1
+                travel = float(np.linalg.norm(flange(self.cmd + delta) - flange(self.cmd)))
+                if travel > LAG_CRAWL_STEP:
+                    delta = delta * (LAG_CRAWL_STEP / travel)
             wrist_limit = self.mount_offset and abs(self.cmd[5] + delta[5] + self.mount_offset) > 2 * math.pi
             if not ok or wrist_limit:
                 self._say("safety layer refused a step; holding")
@@ -914,6 +948,7 @@ class ScriptedTray(Policy):
             self.cmd = self._measured_joints(obs)
             if self.mount_offset:
                 self.phase = "align"
+        self._lag = self._lagging(obs)
         if not self.queue:
             try:
                 self._step(obs)
