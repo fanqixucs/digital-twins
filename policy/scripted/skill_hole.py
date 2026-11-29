@@ -728,6 +728,7 @@ class HoleRun:
         self.refine_bore = goal.get("refine_bore", False)
         self.reacquire = goal.get("reacquire", False)
         self.stationary = goal.get("stationary", ())
+        self.known_nuts = goal.get("known_nuts", ())
         self.refined_bore = None
         self.washer_bore_xy = goal.get("washer_bore_xy")
         self.through_washer = goal.get("on") == "washer"
@@ -858,7 +859,8 @@ class HoleRun:
             self.say(f"laid bolt not in the close-up at {np.round(self.lay_xy, 3).tolist()}; trying the survey")
             self.p._push(motion.joint_path(self.p._last_q(), perception.SURVEY_Q), 1.0); self.p._hold(6, 1.0)
             self.state = "resurvey"; return
-        t = dict(max(near, key=lambda d: d["length"]))
+        t = dict(min(near, key=lambda d: math.dist(d["xy"], self.lay_xy)) if self.known_nuts
+                 else max(near, key=lambda d: d["length"]))
         if getattr(self, "head_dir", None) is not None:
             t = orient_by(t, self.head_dir)
         self.say(f"laid bolt found close up at {[round(v, 3) for v in t['xy']]} (len {t['length']:.3f}, "
@@ -885,6 +887,8 @@ class HoleRun:
     def _lay_candidates(self, dets, radius):
         near = [d for d in dets if d["hole"] < 0.05 and d["length"] > 0.022
                 and fixture_gap(self.p.fixture, d["xy"]) > 0.01 and math.dist(d["xy"], self.lay_xy) < radius]
+        near = [d for d in near if not any(math.dist(d["xy"], xy) < 0.04 for xy in self.known_nuts)
+                and not (0.035 < d["length"] < 0.080 and 0.024 < d["width"] and d["length"] < 2.05 * d["width"])]
         if not self.reacquire:
             return [d for d in near if d["length"] > 0.035]
         clear = [d for d in near if all(math.dist(d["xy"], xy) > 0.065 for xy in self.stationary)]
@@ -929,9 +933,23 @@ class HoleRun:
                 near = credible
                 t = dict(credible[0])
         why = "found" if near else "missed"
+        b = BOLTS[self.bore]
+        length = b["length"] + b["head"]
+        if (self.trust_seat and not self.stand_in_tray and getattr(self, "head_dir", None) is None
+                and t["length"] < 0.55 * length and fixture_gap(self.p.fixture, t0["xy"]) > NEAR_FIXTURE):
+            for local in (False, True):
+                bright = perception.detect_parts(rgb, joints, plane_dz=0.7 * b["af"], local=local, local_contrast=20)
+                whole = [d for d in bright if math.dist(d["xy"], t0["xy"]) < 0.075
+                         and 0.8 * length < d["length"] < 1.35 * length
+                         and 0.55 * b["af"] < d["width"] < 1.3 * b["af"]
+                         and d["length"] > 2.2 * d["width"] and d["hole"] < 0.05 and not d["cut"]
+                         and all(math.dist(d["xy"], xy) > 0.065 for xy in self.stationary)]
+                if len(whole) == 1:
+                    near, t, why = whole, dict(whole[0]), "recovered full silhouette"
+                    break
         # the arm's shadow falls on the close-up more than on the survey: when the two disagree on the axis, keep
         # the look that saw more of the bolt (the close-up only if clearly longer)
-        if (near and self.variant != 2 and _axis_diff(t["axis_yaw"], t0["axis_yaw"]) > AXIS_AGREE
+        if (why == "found" and self.variant != 2 and _axis_diff(t["axis_yaw"], t0["axis_yaw"]) > AXIS_AGREE
                 and t["length"] < 1.1 * t0["length"]):
             t, why = dict(t0), "disagreed with the survey on the axis; using the survey"
         # shadows and the finger mask only ever cut a footprint short: the longer look is nearer the truth
