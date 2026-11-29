@@ -33,7 +33,8 @@ PAD_DROP = 0.131          # gripperframe -> bottom of the closed pads
 PAD_CLEAR = 0.0008        # pads this far above the table when grasping a washer
 LOOK_Z = 0.15
 CARRY_Z = 0.15
-RELEASE_GAP = 0.001       # washer bottom this far above the block top when we let go
+RELEASE_GAP = 0.003       # washer bottom this far above the block top when we let go (0.001 (#12) cost h17/u13:
+                          # the washer released that low lands off-centre and the bolt through it no longer seats)
 OVER_TIP = 0.008          # washer bottom this far below a standing bolt's tip when we let go
 BOLT_LOOK_DIST = 0.22     # camera -> bolt tip
 SEAT_LOOK_DIST, SEAT_PIXEL = 0.20, (320, 100)   # bore close-up (seat_refine's intended view)
@@ -253,8 +254,8 @@ def plan_place(q0, xy, bottom_z: float, size: int, slow: float = 0.003):
         return None
     q = up[-1] if up else q0
     dest = [*xy, CARRY_Z]
-    cross = (motion.cart_path(q, dest, R, step=SMALL_WASHER_CARRY_STEP)
-             if size <= 20 else motion.move_to(q, dest, R))
+    # (a 3 mm cartesian carry for the small washer (#12) took 230 steps and did not hold it any better: u12 0/4)
+    cross = motion.move_to(q, dest, R)
     if cross is None:
         return None
     carry = _steps(up + cross, 0.0)
@@ -292,6 +293,7 @@ class _State:
         self.alts, self.tried = [], []
         self.seat_xy = {}
         self.seat_looks = 0
+        self.yaw0 = None          # wrist heading before the seat looks: the washer look goes back to it
         self.release = []
         self.carry_grip = None
 
@@ -329,6 +331,7 @@ def run(policy, goal: dict, obs, joints):
             return _look_bolt(policy, list(on["xy"]))
     elif goal["seat"] not in st.seat_xy:
         st.seat_looks = 0
+        st.yaw0 = tool_yaw(policy._last_q())
         return _look_seat(policy, goal["seat"])
     return _look_washer(policy)
 
@@ -423,7 +426,11 @@ def _fits(st) -> set:
 def _look_washer(policy):
     st = _state(policy)
     xy = st.washer["xy"]
-    steps = plan_look(policy._last_q(), xy)
+    # from the second (wrist-turned 90 deg) seat look, a look at the washer with that heading can leave the safety
+    # box on the way (u12/u13 seeds: "safety layer refused a step"): turn back to the heading we started with
+    steps = plan_look(policy._last_q(), xy, yaw_pref=st.yaw0)
+    if steps is None and st.yaw0 is not None:
+        steps = plan_look(policy._last_q(), xy)
     policy._say(f"washer: at {[round(v, 3) for v in xy]} -> {st.goal.get('seat') or 'standing bolt'}; look "
                 f"{None if steps is None else len(steps)} steps")
     if steps is None:
@@ -507,7 +514,8 @@ def _check_and_place(policy, obs, joints):
 def _release(policy, obs, joints):
     st = _state(policy)
     grip = float(obs["proprio"]["gripper"])
-    if not HELD[0] < grip < HELD[1] or grip < st.carry_grip - 0.05:
+    # lost, or slipping (closed on a 3 mm washer at ~0.27, slipping well below that); a few hundredths of drift is not
+    if not HELD[0] < grip < HELD[1] or grip < st.carry_grip - 0.08:
         policy._say("washer: grip lost during carry; not descending")
         _to_survey(policy, "survey" if st.attempts < MAX_ATTEMPTS else "done")
         return
