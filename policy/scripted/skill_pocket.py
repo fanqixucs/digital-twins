@@ -33,6 +33,7 @@ PAD_DROP = 0.131          # gripperframe -> bottom of the closed pads (lying was
 GRIP_OVERLAP = 0.013      # how much of the nut's height the pads hold (from its top)
 CARRY_Z = 0.15
 INSERT_DEPTH = 0.004      # nut bottom this far below the pocket top when we let go (inside the 4 mm lead-in)
+M30_INSERT_DEPTH = 0.007
 CLOSE_STEPS, OPEN_STEPS, SETTLE = 16, 10, 6
 SIXTY = math.pi / 3
 RATIO = 1.3               # part pixels: V over the local background median
@@ -260,9 +261,10 @@ def plan_insert(q0, fixture, kind: str, seat: str | None = None, slow: float = 0
     if a is None:
         return None
     out += _steps(a, 0.0)
-    # held nut: bottom = gripperframe - PAD_DROP - (thick - overlap); release with its bottom INSERT_DEPTH into the pocket
+    # held nut: bottom = gripperframe - PAD_DROP - (thick - overlap)
     hold_below = PAD_DROP + thick - min(GRIP_OVERLAP, thick - 0.002)
-    z_rel = top_z - INSERT_DEPTH + hold_below
+    depth = M30_INSERT_DEPTH if kind == "nut_m30" and seat == "hex_m30" else INSERT_DEPTH
+    z_rel = top_z - depth + hold_below
     z_rel = max(z_rel, top_z + 0.003 + PAD_DROP)          # the pads stay clear of the fixture's top face
     b = motion.cart_path(out[-1][0], [sx, sy, z_rel + 0.03], R)
     if b is None:
@@ -475,8 +477,19 @@ def _look_and_pick(policy, obs, joints) -> None:
     if s is not None and m is not None and NUTS[s["kind"]][2] == st.goal_seat:
         short, long = s["dims"]
         af, thick, _ = NUTS[s["kind"]]
+        near = math.dist(s["xy"], st.target["xy"]) < 0.03
+        if NUTS[m["kind"]][2] != st.goal_seat:
+            near = near or math.dist(s["xy"], m["xy"]) < 0.015
         edge = (abs(short - thick) < 0.005 and af - 0.006 < long < af / math.cos(math.pi / 6) + 0.006
-                and math.dist(s["xy"], st.target["xy"]) < 0.03)
+                and near)
+    if st.knocks == 1 and st.target["standing"] and not lying and not edge and m is not None:
+        yaw = tool_yaw(policy._last_q())
+        look = plan_look(policy._last_q(), m["xy"], yaw + SIXTY)
+        if look is not None:
+            _queue(policy, look)
+            st.target.update(xy=m["xy"], standing=False)
+            st.look_q = look[-1][0]
+            return
     if not lying and (st.target["standing"] or edge):           # confirm a side-flat nut from the close-up
         policy._say(f"pocket: nut on edge {s}; knocking it over")
         if s is None:
@@ -504,7 +517,10 @@ def _look_and_pick(policy, obs, joints) -> None:
         if m is None or m["iou"] < 0.5 or not matches:
             policy._say("pocket: close-up did not confirm the requested size")
             _to_survey(policy, "done"); return
-    if m is None or m["iou"] < 0.5:                             # fall back on the survey estimate
+    partial_fit = (m is not None and m["iou"] >= 0.45 and NUTS[m["kind"]][2] == st.seat
+                   and st.target["survey"].get("hole", 0.0) >= 0.1
+                   and math.dist(m["xy"], st.target["xy"]) < 0.025)
+    if m is None or (m["iou"] < 0.5 and not partial_fit):        # fall back on the survey estimate
         m = {"xy": st.target["xy"], "flat_yaw": st.target["flat_yaw"],
              "kind": next((k for k, v in NUTS.items() if v[2] == st.seat), "nut_m30")}
     elif st.seat and NUTS[m["kind"]][2] != st.seat:
