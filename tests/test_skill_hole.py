@@ -165,3 +165,79 @@ def test_standing_tray_only_places_after_confirming_shank_regrasp():
         place.assert_called_once()
         assert run.info["seat"] == "tray"
         assert run.state == "done"
+
+
+def test_tallcheck_treats_unclosed_gripper_as_empty():
+    import numpy as np
+
+    policy = Mock(queue=[], episode=0)
+    policy._last_q.return_value = np.zeros(6)
+    bolt = {"xy": (0.74, -0.21), "length": 0.055, "width": 0.024, "hole": 0.0}
+    run = HoleRun(policy, {"part": bolt, "seat": "bore_m16"})
+    run.tall = {"h_tip": 0.038, "mode": "standing", "xy": bolt["xy"], "z": 0.05, "R": np.eye(3)}
+
+    with patch("policy.scripted.skill_hole.plan_open_rise", return_value=[]), \
+         patch("policy.scripted.skill_hole.plan_lay_down") as lay_fn, \
+         patch.object(run, "_begin_look") as look_fn:
+        run._tallcheck({}, np.zeros(6), 1.0)
+    lay_fn.assert_not_called()
+    look_fn.assert_called_once()
+
+
+def test_wrong_part_release_preserves_lay_xy_and_blacklists_decoy():
+    import numpy as np
+
+    policy = Mock(fixture=(0.55, 0, 0), queue=[], episode=0, _hole_tries=None)
+    policy._last_q.return_value = np.zeros(6)
+    bolt = {"xy": (0.70, -0.22), "length": 0.056, "width": 0.022, "hole": 0.0}
+    decoy = {"xy": (0.81, -0.215), "length": 0.053, "width": 0.022, "hole": 0.0}
+    run = HoleRun(policy, {"part": bolt, "seat": "bore_m16"})
+    run.lay_xy = np.asarray((0.72, -0.20), float)
+    run.det = decoy
+    run.info = {"xy": decoy["xy"], "z": 0.0, "R": np.eye(3)}
+
+    with patch("policy.scripted.skill_hole.plan_release", return_value=[]), \
+         patch("policy.scripted.motion.joint_path", return_value=[]):
+        run._release_and_survey("wrong size", wrong_part=True)
+    assert tuple(run.lay_xy) == (0.72, -0.20)
+    assert run._lay_candidates([decoy, bolt], 0.12) == [bolt]
+
+
+def test_resurvey_widens_search_and_rechecks_upright_bolt():
+    import numpy as np
+    from policy.scripted import perception
+
+    policy = Mock(fixture=(0.55, 0, 0), queue=[], episode=0, _hole_laid=None)
+    policy._last_q.return_value = np.zeros(6)
+    slid = {"xy": (0.68, -0.24), "length": 0.084, "width": 0.036, "hole": 0.0}
+    run = HoleRun(policy, {"part": slid, "seat": "bore_m24"})
+    run.lay_xy = np.asarray((0.89, -0.32), float)
+
+    fake_tall = {"mode": "standing", "h_tip": 0.05, "xy": slid["xy"]}
+    with patch("policy.scripted.skill_hole._rgb", return_value=np.zeros((10, 10, 3), np.uint8)), \
+         patch("policy.scripted.perception.detect_parts", return_value=[slid]), \
+         patch("policy.scripted.skill_hole.plan_upright_grasp", return_value=([], fake_tall)) as upright_fn:
+        run._resurvey({}, np.asarray(perception.SURVEY_Q), 1.0)
+    upright_fn.assert_called_once()
+    assert run.state == "tallcheck"
+
+
+def test_laylook_soft_contrast_recovers_truncated_laid_bolt():
+    import numpy as np
+
+    policy = Mock(fixture=(0.55, 0, 0), queue=[], episode=0)
+    short = {"xy": (0.68, -0.46), "length": 0.051, "width": 0.021, "hole": 0.0, "cut": False, "head_yaw": -2.6}
+    full = {"xy": (0.684, -0.427), "length": 0.112, "width": 0.042, "hole": 0.0, "cut": False, "head_yaw": -1.66}
+    run = HoleRun(policy, {"part": short, "seat": "bore_m24"})
+    run.look_q = np.zeros(6)
+    run.lay_xy = np.asarray((0.684, -0.412), float)
+
+    def fake_detect(rgb, joints, local=False, local_contrast=None):
+        return [full] if local_contrast == 20 else [short]
+
+    with patch("policy.scripted.skill_hole._rgb", return_value=np.zeros((10, 10, 3), np.uint8)), \
+         patch("policy.scripted.perception.detect_parts", side_effect=fake_detect), \
+         patch.object(run, "_grasp") as grasp_fn:
+        run._laylook({}, np.zeros(6), 1.0)
+    grasp_fn.assert_called_once()
+    assert grasp_fn.call_args.args[0]["length"] == 0.112

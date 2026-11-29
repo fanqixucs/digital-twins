@@ -729,6 +729,7 @@ class HoleRun:
         self.reacquire = goal.get("reacquire", False)
         self.stationary = goal.get("stationary", ())
         self.known_nuts = goal.get("known_nuts", ())
+        self.rejected: list = []
         self.refined_bore = None
         self.washer_bore_xy = goal.get("washer_bore_xy")
         self.through_washer = goal.get("on") == "washer"
@@ -825,12 +826,12 @@ class HoleRun:
     def _tallcheck(self, obs, joints, grip):
         """Closed high above the table: anything in the pads is an upright (standing / leaning) bolt."""
         t = self.tall
-        if grip <= EMPTY_GRIP:
+        if grip <= EMPTY_GRIP or grip > 0.9:
             self.say(f"nothing {t['h_tip'] * 1000:.0f} mm up (gripper {grip:.3f}): the bolt lies")
             self.push([(q, 1.0) for q in plan_open_rise(self.p._last_q(), t)])
             self._begin_look(); return
         self.say(f"holding an upright bolt (gripper {grip:.3f}, {t['mode']}): laying it down")
-        lay = plan_lay_down(self.p._last_q(), t, self.bore, self.p.fixture, self.stationary)
+        lay = plan_lay_down(self.p._last_q(), t, self.bore, self.p.fixture, (*self.stationary, *self.known_nuts))
         self.p._hole_laid = (self.p.episode, self._laid() + 1)
         if lay is None:
             self.push([(q, 1.0) for q in plan_open_rise(self.p._last_q(), t)])
@@ -853,14 +854,22 @@ class HoleRun:
         from . import perception
         if np.abs(joints - self.look_q).max() > 0.01:
             self.p._hold(3); return
-        dets = perception.detect_parts(_rgb(obs), joints, local=True)
+        rgb = _rgb(obs)
+        dets = perception.detect_parts(rgb, joints, local=True)
         near = self._lay_candidates(dets, 0.10)
         if not near:
             self.say(f"laid bolt not in the close-up at {np.round(self.lay_xy, 3).tolist()}; trying the survey")
             self.p._push(motion.joint_path(self.p._last_q(), perception.SURVEY_Q), 1.0); self.p._hold(6, 1.0)
             self.state = "resurvey"; return
-        t = dict(min(near, key=lambda d: math.dist(d["xy"], self.lay_xy)) if self.known_nuts
-                 else max(near, key=lambda d: d["length"]))
+        t = dict(min(near, key=lambda d: math.dist(d["xy"], self.lay_xy)))
+        b = BOLTS[self.bore]
+        if not self.reacquire and t["length"] < 0.7 * (b["length"] + b["head"]):
+            soft = self._lay_candidates(perception.detect_parts(rgb, joints, local=True, local_contrast=20), 0.10)
+            credible = [d for d in soft if 0.045 < d["length"] < 0.145 and 0.012 < d["width"] < 0.058
+                        and d["length"] > 1.5 * d["width"] and d["length"] > t["length"] * 1.25 and not d["cut"]]
+            if len(credible) == 1:
+                near = credible
+                t = dict(credible[0])
         if getattr(self, "head_dir", None) is not None:
             t = orient_by(t, self.head_dir)
         self.say(f"laid bolt found close up at {[round(v, 3) for v in t['xy']]} (len {t['length']:.3f}, "
@@ -878,20 +887,36 @@ class HoleRun:
             self.p._hold(3); return
         dets = perception.detect_parts(_rgb(obs), joints)
         near = self._lay_candidates(dets, 0.12)
+        widened = False
+        if not near:
+            near = self._lay_candidates(dets, 0.32)
+            widened = bool(near)
         if not near:
             self._back_to_survey(f"laid bolt not found near {np.round(self.lay_xy, 3).tolist()}; surveying again"); return
         self.det = dict(min(near, key=lambda d: math.dist(d["xy"], self.lay_xy)))
         self.say(f"laid bolt found at {[round(v, 3) for v in self.det['xy']]} (len {self.det['length']:.3f})")
+        if widened and self._laid() < MAX_LAYDOWNS:
+            gap = fixture_gap(self.p.fixture, self.det["xy"])
+            leaning = gap < NEAR_FIXTURE + (0.02 if self.stand_in_tray else 0.0)
+            plan = plan_upright_grasp(self.p._last_q(), self.det, self.bore, self.p.fixture, leaning=leaning)
+            if plan is not None:
+                path, self.tall = plan
+                self.say(f"bolt moved {math.dist(self.det['xy'], self.lay_xy) * 1000:.0f} mm from landing: "
+                         f"re-checking for a {self.tall['mode']} bolt")
+                self.push(path)
+                self.state = "tallcheck"
+                return
         self._begin_look()
 
     def _lay_candidates(self, dets, radius):
         near = [d for d in dets if d["hole"] < 0.05 and d["length"] > 0.022
                 and fixture_gap(self.p.fixture, d["xy"]) > 0.01 and math.dist(d["xy"], self.lay_xy) < radius]
-        near = [d for d in near if not any(math.dist(d["xy"], xy) < 0.04 for xy in self.known_nuts)
+        near = [d for d in near if not any(math.dist(d["xy"], xy) < 0.045 for xy in (*self.known_nuts, *self.rejected))
+                and all(math.dist(d["xy"], xy) > 0.065 for xy in self.stationary)
                 and not (0.035 < d["length"] < 0.080 and 0.024 < d["width"] and d["length"] < 2.05 * d["width"])]
         if not self.reacquire:
             return [d for d in near if d["length"] > 0.035]
-        clear = [d for d in near if all(math.dist(d["xy"], xy) > 0.065 for xy in self.stationary)]
+        clear = near
         b = BOLTS[self.bore]
         max_len = (b["length"] + b["head"]) * 1.30
         max_w = b["af"] + 0.011
@@ -991,13 +1016,16 @@ class HoleRun:
         self.push(path)
         self.state = "check"
 
-    def _release_and_survey(self, why):
+    def _release_and_survey(self, why, wrong_part: bool = False):
         self.push(plan_release(self.p._last_q(), self.info))
         if (self.reacquire or getattr(self, "lay_xy", None) is not None) and self._tries() < MAX_TRIES:
             # we moved this bolt: the planner's goal-picture matching would not find it again
             from . import perception
             self.say(why + " (re-finding the moved bolt here)")
-            self.lay_xy = np.asarray(self.det["xy"], float)
+            if wrong_part and getattr(self, "lay_xy", None) is not None:
+                self.rejected.append(tuple(self.det["xy"]))
+            else:
+                self.lay_xy = np.asarray(self.det["xy"], float)
             self.p._push(motion.joint_path(self.p._last_q(), perception.SURVEY_Q), 1.0); self.p._hold(6, 1.0)
             self.state = "resurvey"
             return
@@ -1073,10 +1101,10 @@ class HoleRun:
                 seat = self.seat = bolt
                 self.say(f"an M{bolt[-2:]} head: going to {seat}")
             elif SIZE_ORDER.index(bolt) > SIZE_ORDER.index(seat):
-                self._release_and_survey(f"an M{bolt[-2:]} head is too big for {seat}; looking again"); return
+                self._release_and_survey(f"an M{bolt[-2:]} head is too big for {seat}; looking again", wrong_part=True); return
             elif not (self.swap_ok and fits(bolt, seat)):
                 why = "the goal seat only follows the bolt's size" if not self.swap_ok else "it does not stand in it"
-                self._release_and_survey(f"an M{bolt[-2:]} bolt, not for {seat} ({why}); looking again"); return
+                self._release_and_survey(f"an M{bolt[-2:]} bolt, not for {seat} ({why}); looking again", wrong_part=True); return
             else:
                 self.say(f"an M{bolt[-2:]} bolt into {seat} (the goal's seat; a smaller bolt stands in it)")
         info["seat"] = seat
