@@ -833,11 +833,15 @@ def _fill_seats(wants, slots, dets, ev, used: set, taken: set, instruction: str)
             k = "washer" if kind == "bolt" and kind_scores(d)["washer"] >= 1.0 else kind
             own = seat_for(k, size_of(d, k)) if k != "washer" else _washer_seat(d)
             seat = own if own in open_ else open_[0]
+            i = next((i for i, w in enumerate(wants) if not slots[i] and w.kind in (k, "any")), None)
+            if (i is not None and k in ("bolt", "nut")
+                    and (wants[i].select in SIZE_SELECTORS or wants[i].size is not None) and own != seat):
+                open_.remove(seat)
+                continue
             open_.remove(seat)
             used.add(id(d))
             targeted.add(seat)
             g = {"part": d, "seat": seat, "kind": k, "size": size_of(d, k) if k != "washer" else 33, "filled": True}
-            i = next((i for i, w in enumerate(wants) if not slots[i] and w.kind in (k, "any")), None)
             if i is None:
                 slots.append([g])
             else:

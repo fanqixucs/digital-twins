@@ -88,7 +88,7 @@ def merge(views: list[tuple[list[dict], object]]) -> list[dict]:
     return out
 
 
-def unexplained(ev, dets: list[dict], fixture_pose, done_seats=()) -> bool:
+def unexplained(ev, dets: list[dict], fixture_pose, done_seats=(), goals=()) -> bool:
     """True when the goal picture shows something we cannot account for with these detections: more filled seats
     (holes / pockets / tray) than detections that leave their spot."""
     if ev is None or fixture_pose is None:
@@ -97,6 +97,21 @@ def unexplained(ev, dets: list[dict], fixture_pose, done_seats=()) -> bool:
     filled = [s for s in (*planner.BORES, *planner.POCKETS)
               if ev.seat_change.get(s, 0.0) > goal_copy.FILLED and s not in done_seats]
     tray = goal_copy.tray_change(ev, fixture_pose) > goal_copy.TRAY_FILLED and "tray" not in done_seats
+    covered = set()
+    for g in goals:
+        seat = g.get("seat")
+        part = g.get("part")
+        if seat and part is not None:
+            ch = ev.part_change(part)
+            if not (ch < planner.STAYS):
+                covered.add(seat)
+    all_covered = (bool(filled or tray) and all(s in covered for s in filled)
+                   and (not tray or filled or "tray" in covered)
+                   and len(covered) >= len(goals))
+    if all_covered:
+        if len(filled) == 1 and not tray:
+            return False
+        return any(near_pads(g["part"]) and not g.get("reacquire") for g in goals if g.get("part") is not None)
     moving = 0
     for d in planner._clean(list(dets), fixture_pose):
         ch = ev.part_change(d)
@@ -115,7 +130,7 @@ def _pads() -> np.ndarray:
 
 def near_pads(d: dict) -> bool:
     """The detection touches the finger pads' image region (within ~15 px): partly hidden in this view."""
-    if d.get("view", 0) != 0 or "uv" not in d:
+    if d.get("view", 0) != 0 or "uv" not in d or d.get("closeup_width") is not None:
         return False
     u, v = int(min(max(d["uv"][0], 0), 639)), int(min(max(d["uv"][1], 0), 359))
     return bool(d.get("cut")) and bool(_pads()[max(0, v - 25):v + 26, max(0, u - 25):u + 26].any())
