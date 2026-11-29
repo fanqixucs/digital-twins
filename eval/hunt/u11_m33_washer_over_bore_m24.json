@@ -1,0 +1,34 @@
+{
+ "task_id": "u11_m33_washer_over_bore_m24",
+ "kind": "tabletop",
+ "visibility": "hidden",
+ "wire_id": "2",
+ "description": "M33 washer over bore_m24",
+ "instructions": [
+  "Lay the washer over the middle hole."
+ ],
+ "parts": [
+  {
+   "id": "w",
+   "part": "washer_m33",
+   "spawn": {
+    "xy": [
+     0.6,
+     -0.36
+    ],
+    "jitter": [
+     0.03,
+     0.03
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180
+   }
+  }
+ ],
+ "goals": [
+  {
+   "part": "w",
+   "seat": "bore_m24"
+  }
+ ]
+}
