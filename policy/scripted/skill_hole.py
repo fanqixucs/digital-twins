@@ -1051,44 +1051,111 @@ def tray_xy(fixture) -> np.ndarray:
     return np.array([fx + c * lx - s_ * ly, fy + s_ * lx + c * ly])
 
 
+TABLE_TOP_Z = -0.187       # table (base frame)
+TRAY_RIM_Z = -0.165        # tray wall top; the fixture block is far higher but the arm never goes over it here
+WRIST_R = 0.055            # UR wrist link radius about its joint origins
+BODY_R = 0.05              # gripper body radius about its axis
+STAND_FINGER_Y = 0.06      # finger reach either side when released partly open (STAND_OPEN)
+STAND_OPEN = 0.55          # gripper command at the tray release: wide enough for a shank, fingers clear the block
+TRAY_INNER_X0 = -0.121     # tray inner front wall, fixture x (m); the block face is at -0.026
+
+
+def _stand_deficit(q, fixture) -> float:
+    """How far (m) the arm at q dips below what it must clear when the gripper lies horizontal over the tray: the
+    wrist links and the gripper body, each over the fixture footprint (tray rim) or the open table, + 1 cm."""
+    try:
+        from ..safety import joint_origins
+    except ImportError:  # pragma: no cover
+        from policy.safety import joint_origins
+    o = joint_origins(q)
+    T = geom.gripperframe(q)
+    body = [T[:3, 3] + T[:3, :3] @ np.array([x, y, z]) for z in (-0.13, -0.06, 0.0)
+            for x in (-BODY_R, BODY_R) for y in (-BODY_R, BODY_R)]
+    fingers = [T[:3, 3] + T[:3, :3] @ np.array([x, y, z]) for z in (0.09, 0.135)
+               for x in (-0.02, 0.02) for y in (-STAND_FINGER_Y, STAND_FINGER_Y)]
+    pts = [(o[k], WRIST_R) for k in (3, 4, 5)] + [(p, 0.0) for p in body + fingers]
+    fx, fy, fyaw = fixture
+    c, s_ = math.cos(fyaw), math.sin(fyaw)
+    worst = 0.0
+    for p, r in pts:
+        dx, dy = p[0] - fx, p[1] - fy
+        lx, ly = c * dx + s_ * dy, -s_ * dx + c * dy               # fixture frame
+        m = r + 0.01
+        if -0.026 - m <= lx <= 0.125 + m and abs(ly) <= 0.115 + m:
+            floor = BLOCK_TOP_Z                                     # the raised block (holes, pockets)
+        elif abs(lx) <= 0.125 + m and abs(ly) <= 0.115 + m:
+            floor = TRAY_RIM_Z                                      # the tray and its walls
+        else:
+            floor = TABLE_TOP_Z
+        worst = max(worst, floor + 0.01 - (p[2] - r))
+    return worst
+
+
 def plan_tray_stand(q0, info: dict, fixture):
     """Holding a bolt by the shank near its tip (just grasped, gripper top-down): lift, turn the gripper horizontal
-    with the head DOWN (the bolt hangs below the pads), lower it over the tray centre until the head is ~8 mm above
-    the floor, let go, retreat. Waypoints or None."""
+    with the head DOWN (the bolt hangs below the pads), lower it over the tray centre and let go with the head
+    STAND_DROP above the floor - or higher when the wrist / gripper body (level with the grasp, behind it) would
+    otherwise reach the tray rim or the table (short bolts: M16, M24). The approach heading with the lowest
+    release is used. Waypoints or None."""
     b = BOLTS[info["bore"]]
     L = b["length"] + b["head"]
-    cx, cy = tray_xy(fixture)
+    # stand it near the tray's front wall (head corner + 8 mm off it), as far from the block face as it goes:
+    # the gripper lies horizontal beside the bolt and must not reach the block
+    fx, fy, fyaw = fixture
+    lx = TRAY_INNER_X0 + b["af"] / math.sqrt(3.0) + 0.008
+    cx, cy = fx + math.cos(fyaw) * lx, fy + math.sin(fyaw) * lx
     d = info["d"]
     below = L - (info.get("at_tip") or STAND_FROM_TIP)              # grasp point above the head bottom
-    z_rel = TRAY_FLOOR_Z + STAND_DROP + below      # the tip is found to ~1 cm: never push the head on the floor
-    z_pre = z_rel + 0.04
-    z_high = max(CARRY_Z, z_pre + 0.02)
+    z_rel0 = TRAY_FLOOR_Z + STAND_DROP + below      # the tip is found to ~1 cm: never push the head on the floor
     q = np.asarray(q0, float)
     T = geom.gripperframe(q)
-    up = motion.cart_path(q, list(T[:2, 3]) + [z_high], T[:3, :3])
+    z_lift = max(CARRY_Z, z_rel0 + 0.12)
+    up = motion.cart_path(q, list(T[:2, 3]) + [z_lift], T[:3, :3])
     if up is None or not all(_safe(p) for p in up):
         return None
     q = up[-1] if up else q
     sig = info["sigma"]
+    cands = []
     for dpsi in STAND_DPSI:
         psi = fixture[2] + math.radians(dpsi)
         a = np.array([math.cos(psi), math.sin(psi), 0.0])
         x = np.array([0.0, 0.0, sig])
         R_up = np.column_stack([x, np.cross(a, x), a]) @ _ry(-sig * _lying_tilt(info["bore"]))
         R = _exp(a * math.pi) @ R_up                                # head down, same approach
-        P = lambda z: np.array([cx, cy, z]) - d * R[:, 2]
-        for qh in _final_qs(q, P(z_high), R):
-            chain = _chain(q, qh, P, R, z_high, z_pre, z_rel,
-                           carry_step=HEAVY_CARRY_STEP if info["bore"] == "bore_m30" else motion.MAX_JOINT_STEP)
-            if chain is None:
+        P = (lambda R_: (lambda z: np.array([cx, cy, z]) - d * R_[:, 2]))(R)
+        qr = ik.solve(P(z_rel0), R, q, iters=200)
+        if qr is None:
+            continue
+        lift = _stand_deficit(qr, fixture)
+        if lift > 0.06:                                             # a drop beyond ~8 cm would not stand
+            continue
+        cands.append((lift, dpsi, R, P))
+    for lift0, dpsi, R, P in sorted(cands, key=lambda c: c[0]):
+        for qh in _final_qs(q, P(max(CARRY_Z, z_rel0 + lift0 + 0.06)), R):
+            # the arm's configuration (wrist height) depends on the IK branch: re-measure on the real release pose
+            lift, chain = lift0, None
+            for _ in range(3):
+                z_rel = z_rel0 + lift
+                z_pre = z_rel + 0.04
+                z_high = max(CARRY_Z, z_pre + 0.02)
+                chain = _chain(q, qh, P, R, z_high, z_pre, z_rel,
+                               carry_step=HEAVY_CARRY_STEP if info["bore"] == "bore_m30" else motion.MAX_JOINT_STEP)
+                if chain is None:
+                    break
+                more = _stand_deficit((chain[2] or chain[1] or chain[0])[-1], fixture)
+                if more <= 0.002:
+                    break
+                lift += more + 0.003
+                chain = None
+            if chain is None or lift > 0.07:
                 continue
             carry, down, ins, ret = chain
-            info["dpsi"] = dpsi
             qr = (ins or down or carry)[-1]
+            info["dpsi"], info["stand_drop"] = dpsi, STAND_DROP + lift
             out = [(p, 0.0) for p in up + carry + down + ins]
             _hold(out, qr, SETTLE_STEPS, 0.0)
-            _hold(out, qr, OPEN_STEPS, 1.0)
-            return out + [(p, 1.0) for p in ret]
+            _hold(out, qr, OPEN_STEPS + 4, STAND_OPEN)
+            return out + [(p, STAND_OPEN) for p in ret]
     return None
 
 
@@ -1172,7 +1239,8 @@ class TrayStandRun(HoleRun):
         self.state = "done"
 
     def _done(self, obs, joints, grip):
-        self.say(f"M{self.info['bore'][-2:]} bolt released standing in the tray")
+        self.say(f"M{self.info['bore'][-2:]} bolt released standing in the tray (head {self.info.get('stand_drop', 0) * 1000:.0f} mm "
+                 f"above the floor, heading {self.info.get('dpsi')})")
         self._finish()
 
 

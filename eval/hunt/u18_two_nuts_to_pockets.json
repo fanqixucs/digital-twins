@@ -1,0 +1,62 @@
+{
+ "task_id": "u18_two_nuts_to_pockets",
+ "kind": "tabletop",
+ "visibility": "hidden",
+ "wire_id": "2",
+ "description": "M24 and M36 nuts -> their pockets",
+ "instructions": [
+  "Seat each nut in its hex pocket."
+ ],
+ "parts": [
+  {
+   "id": "n24",
+   "part": "nut_m24",
+   "spawn": {
+    "xy": [
+     0.6,
+     -0.36
+    ],
+    "jitter": [
+     0.03,
+     0.03
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180,
+    "pose": {
+     "lying": 3,
+     "on_edge": 1
+    }
+   }
+  },
+  {
+   "id": "n36",
+   "part": "nut_m36",
+   "spawn": {
+    "xy": [
+     0.86,
+     -0.2
+    ],
+    "jitter": [
+     0.03,
+     0.03
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180,
+    "pose": {
+     "lying": 3,
+     "on_edge": 1
+    }
+   }
+  }
+ ],
+ "goals": [
+  {
+   "part": "n24",
+   "seat": "hex_m24"
+  },
+  {
+   "part": "n36",
+   "seat": "hex_m36"
+  }
+ ]
+}

@@ -1,0 +1,60 @@
+{
+ "task_id": "u17_two_bolts_to_bores",
+ "kind": "tabletop",
+ "visibility": "hidden",
+ "wire_id": "2",
+ "description": "M16 and M24 bolts -> their bores",
+ "instructions": [
+  "Insert both bolts into their matching holes."
+ ],
+ "parts": [
+  {
+   "id": "b16",
+   "part": "bolt_m16x50",
+   "spawn": {
+    "xy": [
+     0.6,
+     -0.36
+    ],
+    "jitter": [
+     0.03,
+     0.03
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180,
+    "pose": {
+     "lying": 1
+    }
+   }
+  },
+  {
+   "id": "b24",
+   "part": "bolt_m24x70",
+   "spawn": {
+    "xy": [
+     0.86,
+     -0.2
+    ],
+    "jitter": [
+     0.03,
+     0.03
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180,
+    "pose": {
+     "lying": 1
+    }
+   }
+  }
+ ],
+ "goals": [
+  {
+   "part": "b16",
+   "seat": "bore_m16"
+  },
+  {
+   "part": "b24",
+   "seat": "bore_m24"
+  }
+ ]
+}

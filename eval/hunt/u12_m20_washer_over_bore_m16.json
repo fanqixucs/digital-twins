@@ -1,0 +1,39 @@
+{
+ "task_id": "u12_m20_washer_over_bore_m16",
+ "kind": "tabletop",
+ "visibility": "hidden",
+ "wire_id": "2",
+ "description": "M20 washer over bore_m16",
+ "instructions": [
+  "Place the washer over the hole that matches its size."
+ ],
+ "parts": [
+  {
+   "id": "w",
+   "part": "washer_m20",
+   "spawn": {
+    "xy": [
+     0.6,
+     -0.36
+    ],
+    "jitter": [
+     0.03,
+     0.03
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180
+   }
+  }
+ ],
+ "goals": [
+  {
+   "part": "w",
+   "seat": "bore_m16"
+  }
+ ],
+ "clutter": [
+  {
+   "part": "nut_m12"
+  }
+ ]
+}

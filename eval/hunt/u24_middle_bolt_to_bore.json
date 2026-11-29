@@ -1,0 +1,101 @@
+{
+ "task_id": "u24_middle_bolt_to_bore",
+ "kind": "tabletop",
+ "visibility": "hidden",
+ "wire_id": "2",
+ "description": "three bolts, middle-size -> bore_m24",
+ "instructions": [
+  "Insert the medium bolt into its hole."
+ ],
+ "parts": [
+  {
+   "id": "b16",
+   "part": "bolt_m16x50",
+   "spawn": {
+    "xy": [
+     0.56,
+     -0.38
+    ],
+    "jitter": [
+     0.02,
+     0.02
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180,
+    "pose": {
+     "lying": 1
+    }
+   }
+  },
+  {
+   "id": "b24",
+   "part": "bolt_m24x70",
+   "spawn": {
+    "xy": [
+     0.8,
+     -0.38
+    ],
+    "jitter": [
+     0.02,
+     0.02
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180,
+    "pose": {
+     "lying": 1
+    }
+   }
+  },
+  {
+   "id": "b30",
+   "part": "bolt_m30x100",
+   "spawn": {
+    "xy": [
+     0.88,
+     -0.1
+    ],
+    "jitter": [
+     0.02,
+     0.02
+    ],
+    "yaw_deg": 0,
+    "yaw_jitter_deg": 180,
+    "pose": {
+     "lying": 1
+    }
+   }
+  }
+ ],
+ "goals": [
+  {
+   "part": "b24",
+   "seat": "bore_m24"
+  }
+ ],
+ "decoys": [
+  {
+   "part": "b16",
+   "not_in": [
+    "tray",
+    "bore_m16",
+    "bore_m24",
+    "bore_m30",
+    "hex_m24",
+    "hex_m30",
+    "hex_m36"
+   ]
+  },
+  {
+   "part": "b30",
+   "not_in": [
+    "tray",
+    "bore_m16",
+    "bore_m24",
+    "bore_m30",
+    "hex_m24",
+    "hex_m30",
+    "hex_m36"
+   ]
+  }
+ ]
+}
