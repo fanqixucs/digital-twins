@@ -797,6 +797,10 @@ class ScriptedTray(Policy):
                 # "the bolt through the washer": never a bolt into the bare bore while the washer is unseen (a finger
                 # can hide it at the first survey, h17 s1-s3) - the stack look / next survey finds it first
                 goals = [g for g in goals if not (g["kind"] == "bolt" and g["seat"] in planner.BORES)]
+            if not goals and self.fb and self.fb.get("review_goals"):
+                # the review found a hole / pocket empty and its part beside it (fallback._reacquire): retry that
+                goals = self.fb.pop("review_goals")
+                self._say(f"retrying the review's goal(s): {planner.describe(goals)}")
             if self.placed >= MAX_GOALS:
                 goals = []
             self.track = [g["part"]["xy"] for g in goals] + self.track[:6]

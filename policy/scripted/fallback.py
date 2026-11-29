@@ -257,8 +257,17 @@ def _review(p, obs, joints) -> None:
     if complete or fb.get("partial"):
         fb["final"] = True; p.phase = "done"; return
     text = (obs.get("instruction") or "").lower()
-    left = plan_goals(text, dets, p.fixture, evidence=p.evidence)
+    # re-plan as the policy would: the placed goals minus the ones whose seat the check finds empty, and the parts
+    # planned so far tracked (a nut knocked or dropped near its spot no longer shows a change there)
+    done = [g for g in (getattr(p, "done_goals", None) or []) if g.get("seat") not in missing]
+    left = plan_goals(text, dets, p.fixture, evidence=p.evidence, done=done, track=getattr(p, "track", ()) or ())
     left = [g for g in left if g["seat"] not in ok]
+    if n and not left:
+        left = _reacquire(p, joints, dets, missing)
+        if left:
+            fb["review_goals"] = left
+            p._say(f"check: re-found {[(g['kind'], [round(v, 3) for v in g['part']['xy']], g['seat']) for g in left]} "
+                   f"near the empty seat(s)")
     if n and not left:
         p._say("check: the planner sees no part left to place; not retrying")   # never fall to word matching
     elif step <= RETRY_UNTIL and fb["rounds"] < MAX_ROUNDS:
@@ -280,6 +289,35 @@ def _review(p, obs, joints) -> None:
     fb["partial"] = True                             # out of time: carry what is left for partial credit
     goal = getattr(p, "fb_goal", None)
     engage(p, obs, joints, goal if goal is not None and goal["seat"] not in ok else None)
+
+
+REACQUIRE_R = 0.09          # a part this close to an empty hole / pocket (as seen) is the one that did not seat
+
+
+def _reacquire(p, joints, dets, missing) -> list[dict]:
+    """The check finds a hole / pocket empty but the planner sees nothing to place: the part is usually right there -
+    dropped beside it, or a nut standing on edge near the mouth. Off the fixture it goes back to the seat's skill
+    (the pocket skill knocks an edge-on nut flat first). A part still on the fixture top (in the mouth) is left:
+    the skills pick from the table only, and pressing on it risks the force limit."""
+    from .planner import BORES, POCKETS, _on_fixture, footprint, seat_world
+    out, used = [], set()
+    for s in missing:
+        if s not in BORES and s not in POCKETS:
+            continue
+        sx, sy = seen_xy(joints, seat_world(p.fixture, s))
+        near = sorted((d for d in dets if id(d) not in used and footprint(d) > 0.014
+                       and math.dist(d["xy"], (sx, sy)) < REACQUIRE_R), key=lambda d: math.dist(d["xy"], (sx, sy)))
+        on_table = [d for d in near if not _on_fixture(d["xy"], p.fixture, margin=0.0)]
+        if near and not on_table:
+            p._say(f"check: the part for {s} is on the fixture top (in the mouth?); not picking it from there")
+            continue
+        if not on_table:
+            continue
+        d = on_table[0]
+        used.add(id(d))
+        out.append({"part": d, "seat": s, "kind": "nut" if s in POCKETS else "bolt", "size": int(s.split("_m")[1]),
+                    "seat_from": "review", "reacquire": s in BORES})
+    return out
 
 
 def next_goal(p, goal, goals=()):
