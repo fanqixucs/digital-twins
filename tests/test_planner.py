@@ -537,3 +537,23 @@ def test_washer_bolt_swap_by_height():
     for order in (("washer_hidden", "bolt_endon"), ("bolt_endon", "washer_hidden")):
         got = _targets(planner.plan_goals(instr, scene(*order), FIX, evidence=ev))
         assert got == {("washer_hidden", "bore_m30"), ("bolt_endon", "bore_m30/through")}
+
+
+def test_side_camera_change_through_a_filled_seat_column_is_not_part_motion():
+    """seed 6 (h10/h16/h17/h08): a table speck on the right camera's line of sight through the bolt standing in
+    bore_m30 in the goal picture read as a moving part and was planned as the bolt."""
+    from policy.scripted import geom
+    T, f = geom.side_camera("right"), geom.focal("right")
+    sx, sy, sz = planner.seat_world(FIX, "bore_m30")
+    col = np.array([[sx, sy, sz + h] for h in np.arange(0.0, 0.121, 0.005)])
+    uv, _ = geom.project(T, f, col)
+    mask = np.zeros((360, 640), bool)
+    for u, v in uv:
+        mask[int(v) - 6:int(v) + 7, int(u) - 6:int(u) + 7] = True
+    behind = geom.to_plane(T, f, uv[8:9], -0.187 + 0.01)[0, :2]
+    assert math.dist(behind, (sx, sy)) > 0.1
+    ev = planner.GoalEvidence({"right": mask}, {"right": (T, f)}, FIX)
+    speck = {"xy": list(behind), "length": 0.024, "width": 0.013, "hole": 0.0}
+    assert ev.part_change(speck) > planner.MOVED            # no seat filled: the change counts
+    ev.seat_change = {"bore_m30": 1.0}
+    assert not ev.part_change(speck) == ev.part_change(speck)   # nan: this camera cannot tell
