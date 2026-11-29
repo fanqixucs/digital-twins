@@ -1359,7 +1359,10 @@ class TrayUprightRun(HoleRun):
     def _grasp(self, det, head_flip: bool = False):
         """Lying from the start: hand the detection to the policy's tray pick. Laid down by us: find the head by
         grasping it (the hole skill's head grasp + shank probes), then hand over the centre measured from it."""
-        if getattr(self, "lay_xy", None) is not None and not getattr(self, "measured", False):
+        b = BOLTS.get(self.bore, BOLTS["bore_m24"])
+        partial = det["length"] < 0.75 * (b["length"] + b["head"])
+        if getattr(self, "lay_xy", None) is not None and partial and not getattr(self, "measured", False):
+            # only a piece of the laid bolt is seen: its centre is unknown; find the head by grasping it first
             HoleRun._grasp(self, det, head_flip); return
         self._hand_over(det)
 
