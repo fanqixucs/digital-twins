@@ -339,6 +339,9 @@ class ScriptedTray(Policy):
         z = GRASP_Z_WASHER if t["hole"] > 0.27 or (t["hole"] > 0.03 and t["length"] < 0.08) else GRASP_Z
         if tray_kind == "washer" and t.get("cut") and t["hole"] <= 0.03:
             z = GRASP_Z_WASHER
+        if (tray_kind == "washer" and z == GRASP_Z_WASHER and planner.footprint(t) <= 0.052
+                and any(math.dist(t["xy"], xy) < 0.05 for xy in self.missed)):
+            z -= 0.001
         if self.blocked or self.leaning_pick:      # keep clear of a standing or leaning bolt
             z = GRASP_Z_HIGH
         elif upright_pick:
