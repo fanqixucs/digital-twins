@@ -569,15 +569,21 @@ class ScriptedTray(Policy):
         self.phase = "check"
 
     # >>> goal-copy / whole-table hook ------------------------------------------------------------------
-    def _wide_look(self, dets, joints, goals) -> bool:
+    def _wide_look(self, dets, joints, goals, text: str = "") -> bool:
         """Start a wide look (extra wrist views) when the goal picture shows more than the survey explains. True if
         started (motion queued, phase "wide")."""
         fresh, self.wide_fresh = self.wide_fresh, False
         if fresh or self.wide_left <= 0 or self.fixture is None or self.placed >= MAX_GOALS:
             return False
+        if (goals and goals[0].get("seat") != "tray" and not planner.is_ordered(text)
+                and not any(w.on == "washer" for w in planner.parse_instruction(text))
+                and not any(perception_wide.near_pads(g["part"]) and not g.get("reacquire")
+                            for g in goals if g.get("part") is not None)):
+            return False
         done = {g["seat"] for g in self.done_goals if g.get("seat")}
         if self.evidence is not None:
-            need = perception_wide.unexplained(self.evidence, dets, self.fixture, done) or (not goals and not self.placed)
+            need = (perception_wide.unexplained(self.evidence, dets, self.fixture, done, goals=goals)
+                    or (not goals and not self.placed))
         else:
             need = not goals and not self.placed
         if not need:
@@ -721,6 +727,7 @@ class ScriptedTray(Policy):
         elif self.phase == "survey":
             text = (obs.get("instruction") or "").lower()
             washer_stack = any(w.on == "washer" for w in planner.parse_instruction(text))
+            from_measure = self.measured is not None and not self.wide_fresh
             if self.measured is not None:       # back from the close-ups: plan with the measured sizes
                 dets, self.measured = self.measured, None
             else:
@@ -750,7 +757,21 @@ class ScriptedTray(Policy):
             if not goals and planner.shorter_tray_bolt_want(text, self.evidence):
                 local = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints, local=True, local_contrast=20)
                 goals = planner.recover_shorter_tray_bolt(dets, local, self.fixture, self.evidence)
-            if not (goals and goals[0].get("shadow_recovered")) and self._wide_look(dets, joints, goals):
+            if not goals and (missing := self._find_unplanned_small_bolt(text, obs, joints, dets)) is not None:
+                self._say(f"reacquired small bolt at {self._fmt(missing['part'])} for bore_m16")
+                goals = [missing]
+            if not goals and (missing := self._find_unplanned_evidence_part(text, obs, joints, dets)) is not None:
+                self._say(f"reacquired {missing['kind']} at {self._fmt(missing['part'])} for {missing['seat']}")
+                goals = [missing]
+            need_more = washer_stack and self.placed < 2
+            fixture_missing = (self.fixture is not None and self.placed == 0
+                               and not (self.n_goals and self.placed >= self.n_goals)
+                               and "tray" not in text.replace("nearer the tray", ""))
+            if not goals and from_measure and fixture_missing:
+                if self._try_stack_view(dets):
+                    return
+            if not (goals and (goals[0].get("shadow_recovered") or goals[0].get("reacquire"))) \
+                    and self._wide_look(dets, joints, goals, text):
                 return
             goals = self._vlm_goals(obs, text, dets, goals)            # VLM hook (no-op when Qwen is not loaded)
             try:
@@ -764,10 +785,6 @@ class ScriptedTray(Policy):
             if not goals and (missing := self._find_unplanned_evidence_part(text, obs, joints, dets)) is not None:
                 self._say(f"reacquired {missing['kind']} at {self._fmt(missing['part'])} for {missing['seat']}")
                 goals = [missing]
-            need_more = washer_stack and self.placed < 2
-            fixture_missing = (self.fixture is not None and self.placed == 0
-                               and not (self.n_goals and self.placed >= self.n_goals)
-                               and "tray" not in text.replace("nearer the tray", ""))
             if not goals and (need_more or fixture_missing):
                 if self._try_stack_view(dets):
                     return

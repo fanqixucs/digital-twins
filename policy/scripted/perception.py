@@ -151,7 +151,7 @@ def view_settled(joints, target, after_release: bool = False) -> bool:
     Projection uses measured joints for the resulting image.
     """
     error = np.abs(np.asarray(joints) - target)
-    return error[:5].max() <= 0.01 and error[5] <= (0.035 if after_release else 0.01)
+    return error[:5].max() <= 0.01 and error[5] <= (0.25 if after_release else 0.01)
 _ROBOT = None
 
 
