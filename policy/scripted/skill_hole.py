@@ -1357,19 +1357,31 @@ class TrayUprightRun(HoleRun):
         self.bore = self.seat = {16: "bore_m16", 24: "bore_m24", 30: "bore_m30"}.get(size, bore_for(self.det))
 
     def _grasp(self, det, head_flip: bool = False):
-        """Lying now: hand the (re-found) detection to the policy's tray pick."""
+        """Lying from the start: hand the detection to the policy's tray pick. Laid down by us: find the head by
+        grasping it (the hole skill's head grasp + shank probes), then hand over the centre measured from it."""
+        if getattr(self, "lay_xy", None) is not None and not getattr(self, "measured", False):
+            HoleRun._grasp(self, det, head_flip); return
+        self._hand_over(det)
+
+    def _check(self, obs, joints, grip):
+        c = classify_grip(grip, self.info["bore"])
+        if c is not None and c[1]:                      # on the head: the bolt's centre is half a bolt from here
+            info = self.info
+            b = BOLTS[c[0]]
+            h = np.array([math.cos(info["head_yaw"]), math.sin(info["head_yaw"])])
+            centre = np.asarray(info["xy"], float) - h * (0.5 * (b["length"] + b["head"]) - 0.5 * b["head"])
+            self.push(plan_release(self.p._last_q(), info))
+            self.measured, self.bore = True, c[0]
+            det = dict(self.det, xy=centre.tolist(), axis_yaw=info["head_yaw"], head_yaw=info["head_yaw"],
+                       length=b["length"] + b["head"])
+            self.say(f"head found at {np.round(info['xy'], 3).tolist()}: bolt centre {np.round(centre, 3).tolist()}")
+            self._hand_over(det); return
+        HoleRun._check(self, obs, joints, grip)         # shank -> probes, nothing -> re-find
+
+    def _hand_over(self, det):
         p = self.p
         p.skill = None
-        det = dict(det)
-        if getattr(self, "head_dir", None) is not None and self.bore in BOLTS:
-            # often only a piece of the laid bolt is seen: centre the tray grasp on the whole bolt, from its head end
-            d = orient_by(det, self.head_dir)
-            b = BOLTS[self.bore]
-            h = np.array([math.cos(d["head_yaw"]), math.sin(d["head_yaw"])])
-            head_end = np.asarray(d.get("head_end", d["xy"]), float)
-            L = b["length"] + b["head"]
-            det.update(xy=(head_end - h * 0.5 * L).tolist(), length=max(det["length"], L), axis_yaw=d["head_yaw"])
-        p.target = det
+        p.target = dict(det)
         if not getattr(p, "todo", None):        # the tray path's bookkeeping (its check phase pops one per place)
             p.todo = ["planned"]
         if not p._plan_pick(p._last_q()):
