@@ -150,6 +150,8 @@ def choose_target(dets: list[dict], instruction: str, kind: str | None = None, t
     return max(pool, key=lambda d: d["length"])
 
 
+SURVEY_RESYNC_HOLDS = 10   # holds of 4 steps (~2 s) at the survey pose before re-syncing the command
+
 class ScriptedTray(Policy):
     def __init__(self) -> None:
         self._reset(None)
@@ -726,7 +728,25 @@ class ScriptedTray(Policy):
             else:
                 after_release = self.placed > 0 and self.goal is not None and self.goal["seat"] != "tray"
                 if not perception.view_settled(joints, perception.SURVEY_Q, after_release):
-                    self._hold(4); return
+                    # view_settled tolerates a small wrist roll after a release, but the engine's joint target can
+                    # drift further from our copy (self.cmd) when it clamps a step we sent (seen: wrist 3 stuck 0.18
+                    # rad off, constant, after a bolt insertion) and this wait then never ends. After ~2 s re-sync the
+                    # copy to the measured joints and send the move again; after two re-syncs survey from where the
+                    # arm is (the camera pose comes from the measured joints, so detection stays valid).
+                    if self.queue:
+                        self._hold(4); return
+                    self._survey_wait = getattr(self, "_survey_wait", 0) + 1
+                    if self._survey_wait % SURVEY_RESYNC_HOLDS:
+                        self._hold(4); return
+                    err = np.asarray(joints) - np.asarray(perception.SURVEY_Q)
+                    resyncs = self._survey_wait // SURVEY_RESYNC_HOLDS
+                    self._say(f"survey: arm stuck {np.abs(err).max():.3f} rad from the survey pose "
+                              f"(joint {int(np.abs(err).argmax()) + 1}); re-sync #{resyncs}")
+                    self.cmd = np.asarray(joints, float).copy()
+                    if resyncs <= 2:
+                        self._push(motion.joint_path(self.cmd, perception.SURVEY_Q), 1.0); self._hold(6, 1.0)
+                        return
+                self._survey_wait = 0
                 fallback.watch(self, obs)
                 rgb = _rgb(obs["images"]["wrist"])
                 dets = perception.detect_parts(rgb, joints)
