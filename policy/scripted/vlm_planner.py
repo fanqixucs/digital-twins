@@ -35,7 +35,10 @@ SEAT_TAGS = {"T": "tray", "B16": "bore_m16", "B24": "bore_m24", "B30": "bore_m30
 TAG_OF_SEAT = {v: k for k, v in SEAT_TAGS.items()}
 TABLE_Z = -0.187
 WRIST_ROWS = 260            # the home wrist view: rows below this are the gripper
-MAX_NEW_TOKENS = 160
+MAX_NEW_TOKENS = 400        # greedy; a "changes" list first needs ~250 tokens
+# prompt style flags (training/vlm/RESULTS.md): pose (goal pose lying/standing), changes (reason first), diff (boxes
+# on the goal views where the goal picture differs), guess (our measured kind/size per part), noside, nosurvey
+STYLE = frozenset(f for f in os.environ.get("RC_VLM_STYLE", "pose").split(",") if f)
 
 PART_COL, SEAT_COL = (255, 230, 0), (255, 0, 200)
 
@@ -94,11 +97,43 @@ def _footprint_note(d: dict) -> str:
     return f"{L:.0f} x {W:.0f} mm{hole} (detector guess: {guess})"
 
 
+def _diff_boxes(img: np.ndarray, mask: np.ndarray, scale: int = 1, min_px: int = 30) -> None:
+    """Red rectangles around the changed regions (GoalEvidence mask) of one view."""
+    import cv2
+    n, _, stats, _ = cv2.connectedComponentsWithStats(cv2.dilate(mask.astype(np.uint8), np.ones((7, 7), np.uint8)), 8)
+    for k in range(1, n):
+        x, y, w, h, a = stats[k]
+        if a < min_px:
+            continue
+        cv2.rectangle(img, (int(x * scale) - 3, int(y * scale) - 3), (int((x + w) * scale) + 3, int((y + h) * scale) + 3),
+                      (255, 30, 30), 2)
+
+
+def _guess_note(d: dict) -> str:
+    from . import planner
+    ks = planner.kind_scores(d)
+    kind = max(ks, key=ks.get) if max(ks.values()) >= 0.5 else None
+    L, W = 1000 * d["length"], 1000 * d["width"]
+    if kind is None:
+        return f"small part, probably clutter ({L:.0f} x {W:.0f} mm)"
+    if kind == "washer":
+        return f"likely a washer, {'M33' if d['length'] > 0.045 else 'M20 or smaller'} ({L:.0f} x {W:.0f} mm)"
+    size = planner.size_of(d, kind)
+    pose = "standing or leaning" if kind == "bolt" and d["length"] < 0.75 * {16: 0.06, 24: 0.085, 30: 0.119}[size] \
+        else "lying"
+    return f"likely an M{size} {kind}, {pose} ({L:.0f} x {W:.0f} mm)"
+
+
 def build_request(instruction: str, dets: list[dict], fixture_pose, cur: dict, goal: dict, joint_pos0,
-                  survey=None, survey_q=None, side_views: bool = True) -> Request:
+                  survey=None, survey_q=None, side_views: bool = True, style=None, evidence=None) -> Request:
     """cur / goal: {camera: RGB uint8 (360, 640, 3)} at step 0 (arm at home). dets: survey detections (base
     frame xy; `uv` in the survey image). survey / survey_q: the survey wrist image and its joints (optional)."""
     from . import geom
+    style = STYLE if style is None else frozenset(style)
+    side_views = side_views and "noside" not in style
+    if "nosurvey" in style:
+        survey = None
+    masks = getattr(evidence, "masks", None) or {} if "diff" in style else {}
     dets = [d for d in dets]
     tags = {f"P{i + 1}": d for i, d in enumerate(sorted(dets, key=lambda d: (round(d["xy"][1], 2), d["xy"][0])))}
     seats = _seat_points(fixture_pose) if fixture_pose is not None else {}
@@ -120,10 +155,13 @@ def build_request(instruction: str, dets: list[dict], fixture_pose, cur: dict, g
                 if z > 0 and 0 <= u < 640 and 0 <= v < WRIST_ROWS:
                     r = max(8.0, k * f * 0.5 * max(d["length"], d["width"]) / z + 6)
                     _tag(im, (u * k, v * k), tag, PART_COL, 0.5, ring=r, dy=-int(r) - 8)
+        if which == "goal" and "wrist" in masks:
+            _diff_boxes(im, np.asarray(masks["wrist"])[:WRIST_ROWS], k)
         images.append(_pil(im))
     notes += ["Image 1: the table NOW from the wrist camera (top of the view, enlarged x2).",
               "Image 2: the GOAL from the same camera: the finished scene, arm parked. The tags are drawn at the "
-              "same places as in image 1 (a part tag on empty table means that part was moved away)."]
+              "same places as in image 1 (a part tag on empty table means that part was moved away)."
+              + (" Red boxes mark the places that differ between NOW and GOAL." if "wrist" in masks else "")]
     if survey is not None and tags:
         im = np.asarray(survey).copy()
         for tag, d in tags.items():
@@ -135,11 +173,21 @@ def build_request(instruction: str, dets: list[dict], fixture_pose, cur: dict, g
     if side_views:
         for cam in ("left", "right"):
             if cam in cur and cam in goal:
-                images += [_pil(cur[cam]), _pil(goal[cam])]
-                notes.append(f"Images {len(images) - 1}-{len(images)}: {cam} side camera, NOW then GOAL (no tags).")
-    lines = [f"  {t}: {_footprint_note(d)}" for t, d in tags.items()]
+                g_im = np.asarray(goal[cam]).copy()
+                if cam in masks:
+                    _diff_boxes(g_im, np.asarray(masks[cam]))
+                images += [_pil(cur[cam]), _pil(g_im)]
+                notes.append(f"Images {len(images) - 1}-{len(images)}: {cam} side camera, NOW then GOAL (no tags"
+                             + ("; red boxes = differences" if cam in masks else "") + ").")
+    lines = [f"  {t}: {_guess_note(d) if 'guess' in style else _footprint_note(d)}" for t, d in tags.items()]
+    schema = SCHEMA_POSE if "pose" in style else SCHEMA
+    if "changes" in style:
+        schema = CHANGES + schema.replace('{{"goals"', '{{"changes": [...], "goals"', 1)
     prompt = PROMPT.format(instruction=instruction.strip(), notes="\n".join(notes),
-                           parts="\n".join(lines) or "  (none detected)")
+                           parts="\n".join(lines) or "  (none detected)",
+                           measured="Our detector's guess for each part (sizes can be off; trust the pictures):"
+                           if "guess" in style else "Measured top-down footprint of each part:",
+                           schema=schema.format())
     return Request(prompt, images, tags, notes)
 
 
@@ -152,7 +200,7 @@ Tags: yellow P1, P2, ... are the loose parts found on the table. Magenta tags ar
   T = the tray (long open box along one side of the fixture)
   B16, B24, B30 = round vertical holes of 20, 28, 35 mm (for M16x50, M24x70, M30x100 bolts)
   H24, H30, H36 = hexagonal pockets for M24, M30, M36 nuts (41, 51, 60 mm)
-Measured top-down footprint of each part:
+{measured}
 {parts}
 Kit: bolts M16x50, M24x70, M30x100 (hex head + threaded shank; may lie, lean or stand); nuts M24, M30, M36 (hexagon
 with a hole); washers (thin flat rings, M33 = 60 mm, M20 = 37 mm). Small M12-M20 nuts and washers are usually
@@ -164,11 +212,24 @@ Work out which parts the task moves and where each one ends up. The GOAL images 
 them with the NOW images (which parts left their place, which seats are now filled) and check it against the
 instruction. Parts the instruction says to leave, decoys and clutter stay where they are.
 
-Reply with JSON only, no other text:
+{schema}"""
+
+SCHEMA = """Reply with JSON only, no other text:
 {{"goals": [{{"part": "P<k>", "kind": "bolt|nut|washer", "size": "M<size>", "target": "<seat tag>"}}], "leave": ["P<j>", ...]}}
 target: T, B16, B24, B30, H24, H30, H36, or "on P<k>" (a washer dropped over the standing bolt P<k>).
 For a bolt put through a washer into a hole add "through": "P<washer>" and list the washer's own goal first.
 List goals in the order they should be done."""
+
+SCHEMA_POSE = """Reply with JSON only, no other text:
+{{"goals": [{{"part": "P<k>", "kind": "bolt|nut|washer", "size": "M<size>", "target": "<seat tag>", "pose": "lying|standing"}}], "leave": ["P<j>", ...]}}
+target: T, B16, B24, B30, H24, H30, H36, or "on P<k>" (a washer dropped over the standing bolt P<k>).
+pose: how the part ends up. Use "standing" for a bolt that ends upright on its head in the tray (T), otherwise "lying".
+For a bolt put through a washer into a hole add "through": "P<washer>" and list the washer's own goal first.
+List goals in the order they should be done."""
+
+CHANGES = """First list what changes between NOW and GOAL for every tagged part, then the goals:
+"changes": [{{"part": "P<k>", "now": "table", "goal": "<seat tag>, lying|standing / stays / gone"}}, ...].
+"""
 
 
 # ------------------------------------------------------------------ reply -> goals
@@ -250,6 +311,8 @@ def parse_reply(text: str, req: Request) -> list[dict] | None:
             out["seat"] = seat
             if seat != "tray" and not out.get("on"):
                 taken.add(seat)
+        if str(g.get("pose", "")).lower().startswith("stand") and kind == "bolt" and out.get("seat") == "tray":
+            out["pose"] = "standing"         # policy: skill_hole.run_tray_standing
         used.add(tag)
         goals.append(out)
     # a washer goes before the bolt that goes through it
@@ -358,7 +421,7 @@ def sanitize(vlm_goals: list[dict] | None, rule_goals: list[dict], text: str = "
 
 def _same_plan(a: list[dict], b: list[dict]) -> bool:
     return len(a) == len(b) and all(math.dist(x["part"]["xy"], y["part"]["xy"]) < 0.01 and x.get("seat") == y.get("seat")
-                                    and bool(x.get("on")) == bool(y.get("on"))
+                                    and bool(x.get("on")) == bool(y.get("on")) and x.get("pose") == y.get("pose")
                                     for x, y in zip(sorted(a, key=lambda g: g["part"]["xy"]),
                                                     sorted(b, key=lambda g: g["part"]["xy"])))
 

@@ -36,9 +36,18 @@ GROUPS = {
     "x10": "2 seats", "x11": "2 seats", "x12": "2 seats",
 }
 TASK_GROUPS = {"h16_swap_bolt": "swapped size", "h17_swap_bolt_ev": "swapped size", "h_swap_nut": "swapped size",
+               "h20_swap_bolt": "swapped size", "h21_swap_bolt_ev": "swapped size",
+               "h14_bolt_standing_in_tray": "standing in tray", "u06_m16_standing_in_tray": "standing in tray",
+               "u07_m24_standing_in_tray": "standing in tray", "u28_ordered_nut_standing": "standing in tray",
+               "u02_bolt_m24_leaning_to_tray": "1 part->tray", "u12_m20_washer_over_bore_m16": "washer over bore",
+               "u14_m20_washer_on_standing_m16": "washer on standing bolt",
                "h16_washer_over_bore": "washer over bore", "h17_bolt_through_washer": "bolt through washer",
                "h18_washer_on_standing_bolt": "washer on standing bolt"}
 MODES = ("rule", "vlm", "empty", "fallback", "superset", "h-vlm", "h-empty", "h-fallback", "h-superset")
+
+
+def _style(a):
+    return V.STYLE if a.style is None else frozenset(f for f in a.style.split(",") if f)
 
 
 def scenes(root: Path, only: str = ""):
@@ -53,7 +62,7 @@ def prepare(a):
     n = 0
     for d in scenes(Path(a.scenes), a.only):
         s = C.load_scene(d)
-        req = C.request(s, C.clean_dets(s), side_views=not a.no_side)
+        req = C.request(s, C.clean_dets(s), C.evidence(s), side_views=not a.no_side, style=_style(a))
         r = out / s["name"]
         r.mkdir(exist_ok=True)
         (r / "prompt.txt").write_text(req.prompt)
@@ -74,7 +83,7 @@ def score(a):
         dets = C.clean_dets(s)
         ev = C.evidence(s)
         rule = C.rule_plan(s, dets, ev)
-        req = C.request(s, dets, side_views=not a.no_side)
+        req = C.request(s, dets, ev, side_views=not a.no_side, style=_style(a))
         rep = replies.get(s["name"])
         vlm = V.parse_reply(rep["text"], req) if rep else None
         row = {"name": s["name"], "task": s["task_id"], "group": TASK_GROUPS.get(s["task_id"]) or GROUPS.get(s["task_id"][:3], "?"),
@@ -106,7 +115,7 @@ def report(rows, meta=None) -> str:
                                             "swapped size", "negation", "odd wording", "2 seats"), g))
     for g in order + ["ALL", "hidden suite (h*)", "extra packs (x*)"]:
         rs = rows if g == "ALL" else [r for r in rows if r["task"].startswith("h")] if g.startswith("hidden") else \
-            [r for r in rows if r["task"].startswith("x")] if g.startswith("extra") else by[g]
+            [r for r in rows if r["task"][0] in "xu"] if g.startswith("extra") else by[g]
         if not rs:
             continue
         cells = [f"{sum(r[m] for r in rs)}/{len(rs)}" for m in MODES]
@@ -137,6 +146,8 @@ def main():
     ap.add_argument("--run", required=True)
     ap.add_argument("--only", default="")
     ap.add_argument("--no-side", action="store_true", help="leave out the side-camera views")
+    ap.add_argument("--style", default=None, help="prompt style flags, comma-separated (pose,changes,diff,guess,"
+                    "noside,nosurvey); default vlm_planner.STYLE; '' for the original prompt")
     ap.add_argument("--replies", default="", help="Qwen replies json (default <run>/replies.json; the committed "
                     "training/vlm/results/v1_replies.json matches the v1 scene set)")
     a = ap.parse_args()

@@ -59,9 +59,10 @@ def rule_plan(s: dict, dets: list[dict], ev) -> list[dict]:
         return []
 
 
-def request(s: dict, dets: list[dict], **kw) -> vlm_planner.Request:
+def request(s: dict, dets: list[dict], ev=None, **kw) -> vlm_planner.Request:
     return vlm_planner.build_request(s["instruction"], dets, tuple(s["fixture_fit"]), s["cur"], s["goal_img"],
-                                     np.asarray(s["joint_pos0"]), s["survey"], np.asarray(s["survey_joint_pos"]), **kw)
+                                     np.asarray(s["joint_pos0"]), s["survey"], np.asarray(s["survey_joint_pos"]),
+                                     evidence=ev, **kw)
 
 
 def truth_set(s: dict) -> list[tuple]:
@@ -71,7 +72,7 @@ def truth_set(s: dict) -> list[tuple]:
         if g["seat"] and g["on"]:
             out.append((g["part"], g["seat"] + "/through"))
         elif g["seat"]:
-            out.append((g["part"], g["seat"]))
+            out.append((g["part"], g["seat"] + ("/standing" if g.get("pose") == "standing" else "")))
         else:
             out.append((g["part"], "on:" + g["on"]))
     return out
@@ -86,7 +87,7 @@ def plan_set(goals: list[dict]) -> list[tuple]:
         elif g.get("on") == "washer":
             out.append((part, g["seat"] + "/through"))
         else:
-            out.append((part, g["seat"]))
+            out.append((part, g["seat"] + ("/standing" if g.get("pose") == "standing" else "")))
     return out
 
 
