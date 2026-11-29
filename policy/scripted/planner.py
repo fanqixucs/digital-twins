@@ -395,6 +395,10 @@ def _metric(d: dict, kind: str) -> float:
 
 
 # ------------------------------------------------------------------ 2. goal images
+# side-camera line of sight through a filled seat's column (metres): height above the seat, half width, and how far
+# a spot must be from the seat for the column to count as an occluder (parts next to the seat keep their change)
+SEAT_COLUMN_BORE, SEAT_COLUMN_POCKET, SEAT_COLUMN_HALF_W, SEAT_COLUMN_NEAR = 0.12, 0.04, 0.02, 0.06
+
 def _side_offset(cam, rgb: np.ndarray, fixture_pose, span: int = 14) -> tuple[float, float]:
     """Pixel shift of a side camera from its nominal pose (episodes jitter it +-1.5 cm / 1.5 deg, the eval profile
     more): slide the fixture's projected silhouette (pose from the wrist fit, which is exact) over the cyan pixels."""
@@ -494,6 +498,8 @@ class GoalEvidence:
             dk = self.dark.get(name)
             if dk is not None and float(dk[y0:y1, x0:x1][disc].mean()) > 0.5:
                 continue                              # the arm (black) hides the spot in this camera
+            if name != "wrist" and self._behind_filled_seat(name, p3, u, v, r):
+                continue                              # the goal part standing in a seat changes this line of sight
             best.append((name == "wrist", float(m[y0:y1, x0:x1][disc].mean())))
         if not best:
             return float("nan")
@@ -502,6 +508,30 @@ class GoalEvidence:
         # next to a goal part "move" (side cameras jitter), so a thin washer may read as staying - count words
         # ("both", "every") keep such parts instead (plan_goals)
         return wrist[0] if wrist else max(s for _, s in best)
+
+    def _behind_filled_seat(self, name: str, p3, u: float, v: float, r: float) -> bool:
+        """A side camera sees the spot along the same pixels as the column above a filled seat: the goal part
+        standing there (a bolt in a bore reaches ~12 cm above the fixture) changes the spot without it moving."""
+        from . import geom
+        if self.fixture_pose is None:
+            return False
+        T, f = self.cams[name]
+        du, dv = self.offsets.get(name, (0.0, 0.0))
+        for seat in self.filled((*BORES, *POCKETS)):
+            sx, sy, sz = seat_world(self.fixture_pose, seat)
+            if math.dist((sx, sy), p3[:2]) < SEAT_COLUMN_NEAR:
+                continue
+            top = SEAT_COLUMN_BORE if seat in BORES else SEAT_COLUMN_POCKET
+            col = np.array([[sx, sy, sz + h] for h in np.arange(0.0, top + 1e-9, 0.01)])
+            uv, depth = geom.project(T, f, col)
+            ok = depth > 0
+            if not ok.any():
+                continue
+            half = f * SEAT_COLUMN_HALF_W / depth[ok]
+            gap = np.hypot(uv[ok, 0] + du - u, uv[ok, 1] + dv - v)
+            if (gap < r + half).any():
+                return True
+        return False
 
     def part_height(self, d: dict, top: float = 0.15, step: float = 0.005) -> float:
         """How tall a goal part stands (metres), from its silhouette in the side cameras' change masks: the part is
