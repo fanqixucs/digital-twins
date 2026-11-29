@@ -707,7 +707,12 @@ class ScriptedTray(Policy):
             try:
                 # restack builds a washer-onto-bolt goal from the detections even when the planner has none: not
                 # once that washer is placed (u14: a phantom second washer goal after "1/1 placed")
-                if goals or not any(g["kind"] == "washer" and g["seat"] is None for g in self.done_goals):
+                planned_base = any(g["kind"] == "washer" and g["seat"] is None and isinstance(g.get("on"), dict)
+                                   for g in goals)
+                if planned_base:     # the planner chose the standing bolt (goal-picture change above it): keep it,
+                    goals = [{**g, "alts": [d for d in dets if d is not g["part"] and d is not g["on"]]}
+                             if g["kind"] == "washer" else g for g in goals]   # restack would re-pick by shape
+                elif goals or not any(g["kind"] == "washer" and g["seat"] is None for g in self.done_goals):
                     goals = skill_washer.restack(text, goals, dets)
             except Exception as exc:
                 self._say(f"restack error {exc!r}")

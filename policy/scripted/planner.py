@@ -706,8 +706,13 @@ def plan_goals(instruction: str, dets: list[dict], fixture_pose=None, goal_image
             # shows a change there (the washer lands on it); clutter is smaller and stays
             def boltness(d):
                 ks = kind_scores(d)
-                ch = ev.part_change(d) if ev is not None else 0.0
-                return (ks["washer"] < 1.0, (ch if ch == ch else 0.0) > MOVED, ks["bolt"] + 0.5 * ks["nut"], footprint(d))
+                # the goal picture shows the washer up on the bolt: a change 50-110 mm above the part's spot
+                up = 0.0
+                if ev is not None and hasattr(ev, "change_at"):
+                    vals = [ev.change_at((d["xy"][0], d["xy"][1], -0.187 + h), 0.02) for h in (0.05, 0.07, 0.09, 0.11)]
+                    vals = [v for v in vals if v == v]
+                    up = max(vals) if vals else 0.0
+                return (ks["washer"] < 1.0, up > 0.2, ks["bolt"] + 0.5 * ks["nut"], up, footprint(d))
             base = max(rest, key=boltness, default=None)
             g["seat"], g["on"], g["base"] = None, base, base
     goals = [g for g in goals if not (g["seat"] is None and g.get("on") is None)]
