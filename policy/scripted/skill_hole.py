@@ -189,26 +189,33 @@ def plan_release(q0, info: dict, rise: float = 0.06):
 INSPECT_Z = 0.10           # gripperframe height for the close-up look at the bolt (survey is at 0.40)
 
 
-def inspect_path(q0, xy, z: float = INSPECT_Z):
+def inspect_path(q0, xy, z: float = INSPECT_Z, allow_rotate: bool = False):
     """Joint path to a top-down pose whose wrist camera looks straight at xy from close by (sharper length, ends and
     head direction than the survey). None if IK fails."""
-    R = geom.gripperframe(q0)[:3, :3]
+    R0 = geom.gripperframe(q0)[:3, :3]
     target = np.array([xy[0], xy[1]], float)
-    g = target.copy()
-    q = np.asarray(q0, float)
-    for _ in range(3):              # the camera sits off the tool axis and looks back: shift until its centre ray hits xy
-        qs = ik.solve([g[0], g[1], z], R, q)
-        if qs is None:
-            return None
-        T = geom.wrist_camera(qs)
-        hit = geom.to_plane(T, geom.focal("wrist"), np.array([[320.0, 200.0]]), TABLE_Z + 0.01)[0, :2]
-        g = g + (target - hit)
-        q = qs
-    qs = ik.solve([g[0], g[1], z], R, q)
-    if qs is None or not _safe(qs):
-        return None
-    path = motion.joint_path(q0, qs)
-    return path if all(_safe(p) for p in path) else None
+    dyaws = (0.0, math.pi, math.pi / 2, -math.pi / 2) if allow_rotate else (0.0,)
+    for dyaw in dyaws:
+        c, s = math.cos(dyaw), math.sin(dyaw)
+        R = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]]) @ R0
+        g = target.copy()
+        q = np.asarray(q0, float)
+        for _ in range(3):              # the camera sits off the tool axis and looks back: shift until its centre ray hits xy
+            qs = ik.solve([g[0], g[1], z], R, q)
+            if qs is None:
+                break
+            T = geom.wrist_camera(qs)
+            hit = geom.to_plane(T, geom.focal("wrist"), np.array([[320.0, 200.0]]), TABLE_Z + 0.01)[0, :2]
+            g = g + (target - hit)
+            q = qs
+        else:
+            qs = ik.solve([g[0], g[1], z], R, q)
+            if qs is None or not _safe(qs):
+                continue
+            path = motion.joint_path(q0, qs)
+            if all(_safe(p) for p in path):
+                return path
+    return None
 
 
 def head_in_grip(grip: float, bore: str) -> bool | None:
@@ -234,20 +241,26 @@ def grip_width(grip: float) -> float:
 
 
 # approach headings to try, relative to the fixture's +x (gripper body back over the low tray), in order of preference
-DPSI_DEG = (40, 30, 50, 20, 60, -60, -50, 10, 0, -10, -20, -30, -40)
+DPSI_DEG = (40, 30, 50, 20, 60, -60, -50, 10, 0, -10, -20, -30, -40, 70, 80, -70, -80)
 _SEEDS = np.random.default_rng(7).uniform(-1, 1, (24, 6)) * np.array([1.0, 0.8, 0.7, 3.0, 2.0, 3.0])
 
 
 def _final_qs(q, P, R, n_max: int = 4):
     """Distinct safe IK solutions for (P, R) (continued from q, then from fixed seeds around q), nearest q first.
-    The wrist joints take the copy (mod 2 pi) nearest q."""
+    The wrist joints take the copy (mod 2 pi) nearest q, kept inside the UR12e [-2 pi, 2 pi] joint limits."""
     sols = []
+    lim = 2.0 * math.pi - 0.05
     for dq in [np.zeros(6)] + list(_SEEDS):
         qs = ik.solve(P, R, np.asarray(q) + dq, iters=200)
         if qs is None:
             continue
         for j in (3, 4, 5):
-            qs[j] = q[j] + _wrap(qs[j] - q[j])
+            v = q[j] + _wrap(qs[j] - q[j])
+            if v > lim:
+                v -= 2.0 * math.pi
+            elif v < -lim:
+                v += 2.0 * math.pi
+            qs[j] = v
         if not _safe(qs) or any(np.abs(qs - o).max() < 0.05 for o in sols):
             continue
         sols.append(qs)
@@ -723,6 +736,8 @@ class HoleRun:
         # 1: the other end as the head first (the detected end if that closes on nothing). 2: always trust the close-up, grasp 4 mm
         # higher, insert at half speed. Further attempts alternate 1 and 2. Size / decoy checks are the same.
         a = int(goal.get("attempt", 0) or 0)
+        if goal.get("washer_bore_xy") is not None and a > 0:
+            a -= 1          # the preceding washer placement on this bore is not a failed bolt attempt
         self.variant = 0 if a <= 0 else (1 if a % 2 == 1 else 2)
         self.flip_once = self.variant == 1
         self.refine_bore = goal.get("refine_bore", False)
@@ -816,7 +831,7 @@ class HoleRun:
         return k[1] if k and k[0] == self.p.episode else 0
 
     def _begin_look(self):
-        look = inspect_path(self.p._last_q(), self.det["xy"])
+        look = inspect_path(self.p._last_q(), self.det["xy"], allow_rotate=True)
         if look is None:
             self._grasp(self.det); return
         self.push([(q, 1.0) for q in look]); self.p._hold(4, 1.0)
@@ -962,8 +977,8 @@ class HoleRun:
         length = b["length"] + b["head"]
         if (self.trust_seat and not self.stand_in_tray and getattr(self, "head_dir", None) is None
                 and t["length"] < 0.55 * length and fixture_gap(self.p.fixture, t0["xy"]) > NEAR_FIXTURE):
-            for local in (False, True):
-                bright = perception.detect_parts(rgb, joints, plane_dz=0.7 * b["af"], local=local, local_contrast=20)
+            for local, lc in ((False, 20), (True, 20), (True, 12)):
+                bright = perception.detect_parts(rgb, joints, plane_dz=0.7 * b["af"], local=local, local_contrast=lc)
                 whole = [d for d in bright if math.dist(d["xy"], t0["xy"]) < 0.075
                          and 0.8 * length < d["length"] < 1.35 * length
                          and 0.55 * b["af"] < d["width"] < 1.3 * b["af"]
