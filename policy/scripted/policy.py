@@ -46,7 +46,7 @@ LOOK_Z = 0.22          # gripperframe height for close-up size checks ("the smal
 UNROTATED_MOUNT_OFFSET = 7 * math.pi / 8
 WIDE_LOOKS = 3         # goal-copy hook: wide looks (perception_wide.extra_views) per episode
 GOAL_COPY = True       # goal-copy hook: goal_copy.goal_targets when the planner finds nothing
-VERIFY_LOOKS = 2       # goal-copy hook: after the plan runs out, look from home, re-plan what still differs
+VERIFY_LOOKS = 0       # goal-copy hook: fallback.py's review owns "done" (seat check + retry rounds)
 VERIFY_BEFORE_STEP = 880   # only while this many of the 1200 steps are not yet used
 
 
@@ -764,6 +764,7 @@ class ScriptedTray(Policy):
                 goals = skill_washer.restack(text, goals, dets)
             except Exception as exc:
                 self._say(f"restack error {exc!r}")
+            goals = self._goal_copy(goals, dets)
             if not goals and (missing := self._find_unplanned_small_bolt(text, obs, joints, dets)) is not None:
                 self._say(f"reacquired small bolt at {self._fmt(missing['part'])} for bore_m16")
                 goals = [missing]
@@ -771,12 +772,12 @@ class ScriptedTray(Policy):
                 self._say(f"reacquired {missing['kind']} at {self._fmt(missing['part'])} for {missing['seat']}")
                 goals = [missing]
             need_more = washer_stack and self.placed < 2
-            fixture_missing = (self.placed == 0 and not (self.n_goals and self.placed >= self.n_goals)
+            fixture_missing = (self.fixture is not None and self.placed == 0
+                               and not (self.n_goals and self.placed >= self.n_goals)
                                and "tray" not in text.replace("nearer the tray", ""))
             if not goals and (need_more or fixture_missing):
                 if self._try_stack_view(dets):
                     return
-            goals = self._goal_copy(goals, dets)
             if self.placed >= MAX_GOALS:
                 goals = []
             self.track = [g["part"]["xy"] for g in goals] + self.track[:6]

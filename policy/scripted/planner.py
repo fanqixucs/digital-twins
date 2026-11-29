@@ -710,6 +710,8 @@ def plan_goals(instruction: str, dets: list[dict], fixture_pose=None, goal_image
     goals = [g for g in goals if not (g["seat"] is None and g.get("on") is None)]
     # a bolt through the washer stands in the washer's hole
     wseat = next((g["seat"] for g in goals if g["kind"] == "washer" and str(g["seat"]).startswith("bore")), None)
+    if wseat is None:
+        wseat = next((g["seat"] for g in done if g.get("kind") == "washer" and g.get("seat") in BORES), None)
     for g in goals:
         if g.get("on") == "washer" and wseat:
             g["seat"] = wseat
@@ -717,7 +719,7 @@ def plan_goals(instruction: str, dets: list[dict], fixture_pose=None, goal_image
     if refine_bores and not done and len(wants) == len(goals) == 1 and original_evidence is not None:
         w, g = wants[0], goals[0]
         if (w.kind == "bolt" and w.count == 1 and w.size is None and w.select is None
-                and w.seat in ("match", "match:hole") and g["seat"] in BORES and g["seat_from"] == "size"):
+                and w.seat in ("match", "match:hole") and g["seat"] in BORES and g.get("seat_from") == "size"):
             source = g["part"]
             moving = [d for d in dets if footprint(d) > 0.025 and original_evidence.part_change(d) > MOVED]
             if (len(moving) == 1 and moving[0] is source
@@ -1002,13 +1004,13 @@ def _plan_want(w: Want, dets, fixture_pose, ev, used: set, taken: set, fallback:
         comparison_pool = cands
         if size_comparison:
             comparison_pool = list(cands)
-            # An edge-on part can be too weak to grasp from the survey but still provide a size comparison.
+            # Weak detections and parts assigned to an earlier goal can still establish the size comparison.
             for d in dets:
-                if id(d) in used or d in cands:
+                if d in cands:
                     continue
                 scores = kind_scores(d)
                 strength = scores[w.kind]
-                if 0.4 <= strength < 1.0 and all(scores[k] <= strength for k in rivals):
+                if strength >= 0.4 and (strength < 1.0 or id(d) in used) and all(scores[k] <= strength for k in rivals):
                     comparison_pool.append(d)
         if (w.count == "all" or (isinstance(w.count, int) and w.count > 1)) and w.kind in ("nut", "washer", "bolt"):
             pool = [d for d in dets if id(d) not in used]

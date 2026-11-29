@@ -40,6 +40,21 @@ def test_restack_rejects_undersized_ring_and_thin_blob():
     assert goal["part"] is ring
 
 
+@pytest.mark.parametrize("with_alternate", [False, True])
+def test_restack_keeps_planner_standing_bolt(with_alternate):
+    base = {"xy": (.7, -.5), "length": .044, "width": .042, "hole": 0}
+    ring = {"xy": (.4, -.36), "length": .036, "width": .036, "hole": .22}
+    alternate = {"xy": (.82, -.01), "length": .067, "width": .015, "hole": 0}
+    alts = [alternate] if with_alternate else []
+    planned = {"kind": "washer", "seat": None, "part": ring, "on": base, "base": base}
+
+    goal, = washer.restack("Slide the washer over the standing bolt.", [planned], [base, ring, *alts])
+
+    assert goal["on"] is base
+    assert goal["part"] is ring
+    assert goal["alts"] == alts
+
+
 @pytest.mark.parametrize("grip", [0.073, 0.172])
 def test_release_does_not_descend_if_grip_is_lost_during_carry(monkeypatch, grip):
     survey = []

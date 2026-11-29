@@ -90,7 +90,7 @@ CASES = [
     ("Place the washer and the bolt in the tray.", ("bolt24", "washer33"), [("washer33", "tray"), ("bolt24", "tray")]),
     ("Place the washer over the hole that matches its size.", ("washer33", "nut30"), [("washer33", "bore_m30")]),
     ("Place the washer over the largest hole, then insert the bolt through the washer.", ("washer33", "bolt30"),
-     [("washer33", "bore_m30")]),
+     [("washer33", "bore_m30"), ("bolt30", "bore_m30")]),
     ("Insert the bolt into the smallest hole.", ("bolt16",), [("bolt16", "bore_m16")]),
     ("Put the bolt nearer the tray in the tray.", ("bolt24", "bolt24@b"), None),   # position: checked below
     ("Put the nut farther from the robot in its hex pocket.", ("nut30", "nut30@b"), None),
