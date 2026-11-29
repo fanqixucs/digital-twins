@@ -124,6 +124,10 @@ def plan_grasp(q0, det: dict, bore: str | None = None, head_flip: bool = False, 
     h = np.array([math.cos(hd), math.sin(hd)])
     key = "tail_end" if head_flip else "head_end"      # flipped: the head is at the other end of the footprint
     head_end = np.asarray(det[key], float) if key in det else np.asarray(det["xy"], float) + h * 0.5 * det["length"]
+    excess = det.get("length", 0.0) - (b["length"] + b["head"])
+    if at_tip is None and excess > 0.005:
+        # a footprint longer than the bolt: the tall head's top, seen at a slant, reaches past the real head end
+        head_end = head_end - h * min(excess * b["af"] / (b["af"] + b["d"]), 0.04)
     gx, gy = head_end - h * (0.5 * b["head"] + GRASP_IN)
     if at_tip is not None:     # the shank `at_tip` m from the tip end (tip end = the other end of the footprint)
         tkey = "head_end" if head_flip else "tail_end"
