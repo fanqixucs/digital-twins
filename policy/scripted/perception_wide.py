@@ -29,6 +29,7 @@ from . import geom, ik, perception
 # (gripperframe x, y, z, tool yaw offset from the survey's in degrees), picked by greedy coverage of the spawn region
 EXTRA_VIEW_SPECS = ((0.85, -0.35, 0.45, 0.0), (0.85, 0.20, 0.45, 90.0))
 SAME_PART = 0.03
+SIZE_RATIO = 1.30
 
 
 @lru_cache(maxsize=1)
@@ -49,20 +50,41 @@ def _centrality(d) -> float:
     return -math.hypot(u - 320.0, (v - 150.0) * 1.5)
 
 
+def _similar_extent(a: float, b: float) -> bool:
+    return 0 < min(a, b) and max(a, b) <= SIZE_RATIO * min(a, b)
+
+
+def _matches_clipped(d: dict, sample: dict, current: dict) -> bool:
+    return (sample["view"] != d["view"]
+            and math.dist(sample["xy"], d["xy"]) < SAME_PART
+            and _similar_extent(sample["length"], current["length"])
+            and _similar_extent(sample["length"], d["length"])
+            and _similar_extent(sample["width"], d["width"])
+            and abs(sample.get("hole", 0.0) - d.get("hole", 0.0)) < 0.12)
+
+
 def merge(views: list[tuple[list[dict], object]]) -> list[dict]:
-    """views: [(detections, joint_pos)], the survey first. The same part (centres within SAME_PART) is kept once."""
+    """Merge views in survey-first order, retaining earlier uncut centres to match clipped detections."""
     out: list[dict] = []
+    uncut_views: list[list[dict]] = []
     for vi, (dets, _q) in enumerate(views):
         for d in dets:
             d = dict(d, view=vi)
-            twin = next((o for o in out if math.dist(o["xy"], d["xy"]) < SAME_PART), None)
-            if twin is None:
+            i = next((j for j, o in enumerate(out) if math.dist(o["xy"], d["xy"]) < SAME_PART), None)
+            if i is None and d.get("cut") and d.get("edge_cut"):
+                i = next((j for j, samples in enumerate(uncut_views)
+                          if any(_matches_clipped(d, s, out[j]) for s in samples)), None)
+            if i is None:
                 out.append(d)
+                uncut_views.append([] if d.get("cut") else [d])
                 continue
+            if not d.get("cut"):
+                uncut_views[i].append(d)
+            twin = out[i]
             better = (not d.get("cut") and twin.get("cut")) or \
                      (bool(d.get("cut")) == bool(twin.get("cut")) and _centrality(d) > _centrality(twin) + 40)
             if better:
-                out[out.index(twin)] = d
+                out[i] = d
     return out
 
 
