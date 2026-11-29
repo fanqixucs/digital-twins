@@ -481,7 +481,7 @@ def _axis_diff(a: float, b: float) -> float:
     return min(d, math.pi - d)
 
 
-NEAR_FIXTURE = 0.075    # a detected bolt centre this close to the fixture footprint leans on it (on its head)
+NEAR_FIXTURE = 0.095    # a detected bolt centre this close to the fixture footprint leans on it (on its head)
 MAX_LAYDOWNS = 2
 EMPTY_GRIP = 0.09          # closed on nothing reads ~0.073
 FINGERTIP = 0.13           # closed fingertips below the gripperframe (top-down)
@@ -944,6 +944,10 @@ class HoleRun:
         path, self.info = g
         if self.variant:            # retries only: on first attempts the twin confirmed the default heading (no gain,
             self._twin_rank(path, det)   # 1-7 s of /act time each)
+            if self.info.get("twin_stop"):
+                # a protective stop ends the episode (and is costly on the real arm): do not run this one
+                self._count_try()
+                self._back_to_survey("the twin predicts a protective stop for every approach; not trying it"); return
         self._count_try()
         self.push(path)
         self.state = "check"
@@ -969,7 +973,7 @@ class HoleRun:
         if scn is None:
             self.say("no twin check: no scene"); return
         # plan and check one heading at a time; stop at the first the twin seats (usually the first)
-        tried = []
+        tried, stops = [], 0
         for dpsi in DPSI_DEG:
             if len(tried) >= twin_check.MAX_CANDIDATES or time.monotonic() - t0 > twin_check.BUDGET_S:
                 break
@@ -983,12 +987,15 @@ class HoleRun:
                 self.say(f"twin check failed ({exc!r}); default order"); return
             self.p._say(f"twin check: heading {dpsi} -> seated {v['seated']} ({v['seconds']:.2f}s, collisions "
                         f"{v['collisions']}{', protective stop' if v['protective_stop'] else ''})")
+            stops += bool(v["protective_stop"])
             if v["seated"]:
                 if dpsi != DPSI_DEG[0]:
                     self.info["dpsis"] = [dpsi] + [d for d in DPSI_DEG if d != dpsi]
                 self.say(f"insert heading {dpsi} first ({time.monotonic() - t0:.1f}s with the twin)")
                 return
         self.say(f"the twin seats none of {tried}; default order ({time.monotonic() - t0:.1f}s)")
+        if tried and stops == len(tried):
+            self.info["twin_stop"] = True       # every approach the twin tried ends in a protective stop
 
     def _release_and_survey(self, why):
         self.push(plan_release(self.p._last_q(), self.info))
