@@ -185,6 +185,8 @@ class ScriptedTray(Policy):
         self.log: list[str] = []
         self.evidence = None       # planner.GoalEvidence from the step-0 vs goal images
         self.n_goals = None        # placed + remaining goals at the latest survey
+        self.stand_ly = None       # a later goal stands a bolt in the tray: its preferred spot (skill_hole)
+        self.tray_placed = []      # where this episode's tray parts were let go
         self.placed = 0            # bumped by the tray path and by the seat skills
         self.goal = None           # the goal being worked on
         self.done_goals: list = [] # {kind, seat} of the placed goals: the planner skips the wants they satisfied
@@ -441,9 +443,13 @@ class ScriptedTray(Policy):
     def _plan_place(self) -> bool:
         fx, fy, fyaw = self.fixture
         tx, ty = self._tray_xy()
-        if (self.n_goals or 1) > 1:             # several parts for the tray: one half each, so they don't stack
+        if self.stand_ly is not None:           # a bolt will stand in the tray later: keep the rest of it free
+            dy = 0.085
+            tx, ty = tx - math.sin(fyaw) * dy, ty + math.cos(fyaw) * dy
+        elif (self.n_goals or 1) > 1:           # several parts for the tray: one half each, so they don't stack
             dy = -0.04 if self.placed % 2 == 0 else 0.04
             tx, ty = tx - math.sin(fyaw) * dy, ty + math.cos(fyaw) * dy
+        self.tray_placed.append((float(tx), float(ty)))
         yaw0 = _tool_yaw(self._last_q())
         small_washer = (self.goal and self.goal["seat"] == "tray" and self.goal["kind"] == "washer"
                         and planner.footprint(self.target) <= 0.052)
@@ -809,6 +815,10 @@ class ScriptedTray(Policy):
                 self.goal = goals[0]
             if goals and (goals[0]["seat"] != "tray" or self._stand_tray(goals[0])):
                 self._plan_seat(goals[0], obs, joints, [g for g in goals[1:] if g["seat"] != "tray"]); return
+            later = [g for g in goals[1:] if g["seat"] == "tray" and g["kind"] == "bolt" and g.get("pose") == "standing"]
+            if later and self.stand_ly is None and STAND_TRAY == "hole_v2":
+                self.stand_ly = -0.085           # the earlier tray part goes to the far +y end of the tray
+                self._say("a bolt stands in the tray later: the other part goes to the far end of the tray")
             if goals and STAND_TRAY == "hole_v2" and goals[0].get("pose") == "standing" and goals[0]["kind"] == "bolt" \
                     and skill_hole.run_tray_standing(self, goals[0], obs, joints) is not False:
                 return

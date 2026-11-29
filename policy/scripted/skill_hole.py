@@ -124,6 +124,10 @@ def plan_grasp(q0, det: dict, bore: str | None = None, head_flip: bool = False, 
     h = np.array([math.cos(hd), math.sin(hd)])
     key = "tail_end" if head_flip else "head_end"      # flipped: the head is at the other end of the footprint
     head_end = np.asarray(det[key], float) if key in det else np.asarray(det["xy"], float) + h * 0.5 * det["length"]
+    excess = det.get("length", 0.0) - (b["length"] + b["head"])
+    if at_tip is None and excess > 0.005:
+        # a footprint longer than the bolt: the tall head's top, seen at a slant, reaches past the real head end
+        head_end = head_end - h * min(excess * b["af"] / (b["af"] + b["d"]), 0.04)
     gx, gy = head_end - h * (0.5 * b["head"] + GRASP_IN)
     if at_tip is not None:     # the shank `at_tip` m from the tip end (tip end = the other end of the footprint)
         tkey = "head_end" if head_flip else "tail_end"
@@ -1108,7 +1112,7 @@ BODY_R = 0.05              # gripper body radius about its axis
 STAND_FINGER_Y = 0.06      # finger reach either side when released partly open (STAND_OPEN)
 STAND_OPEN = 0.55          # gripper command at the tray release: wide enough for a shank, fingers clear the block
 TRAY_INNER_X0 = -0.121     # tray inner front wall, fixture x (m); the block face is at -0.026
-STAND_LY = (0.0, -0.05, 0.05, -0.08, 0.08)   # spots along the tray's long side (fixture y), centre first
+STAND_LY = (0.0, -0.04, 0.04, -0.06, 0.06, -0.08, 0.08)   # spots along the tray's long side (fixture y), centre first
 
 
 def _stand_deficit(q, fixture) -> float:
@@ -1142,7 +1146,7 @@ def _stand_deficit(q, fixture) -> float:
     return worst
 
 
-def plan_tray_stand(q0, info: dict, fixture):
+def plan_tray_stand(q0, info: dict, fixture, avoid=()):
     """Holding a bolt by the shank near its tip (just grasped, gripper top-down): lift, turn the gripper horizontal
     with the head DOWN (the bolt hangs below the pads), lower it over the tray centre and let go with the head
     STAND_DROP above the floor - or higher when the wrist / gripper body (level with the grasp, behind it) would
@@ -1153,9 +1157,12 @@ def plan_tray_stand(q0, info: dict, fixture):
     # stand it near the tray's front wall (head corner + 8 mm off it), as far from the block face as it goes:
     # the gripper lies horizontal beside the bolt and must not reach the block
     fx, fy, fyaw = fixture
-    lx = TRAY_INNER_X0 + b["af"] / math.sqrt(3.0) + 0.008
+    lx0 = TRAY_INNER_X0 + b["af"] / math.sqrt(3.0) + 0.008
     c_, s_ = math.cos(fyaw), math.sin(fyaw)
-    spots = [(fx + c_ * lx - s_ * ly, fy + s_ * lx + c_ * ly) for ly in STAND_LY]   # along the tray's long side
+    # along the tray's long side; front row first (away from the block), then 1.5 cm further in
+    spots = [(fx + c_ * lx - s_ * ly, fy + s_ * lx + c_ * ly) for lx in (lx0, lx0 + 0.015) for ly in STAND_LY]
+    clear = b["af"] / math.sqrt(3.0) + 0.030      # from parts already in the tray (a nut placed first, ...)
+    spots = [p for p in spots if all(math.dist(p, a) > clear for a in avoid)] or spots
     d = info["d"]
     below = L - (info.get("at_tip") or STAND_FROM_TIP)              # grasp point above the head bottom
     z_rel0 = TRAY_FLOOR_Z + STAND_DROP + below      # the tip is found to ~1 cm: never push the head on the floor
@@ -1182,7 +1189,7 @@ def plan_tray_stand(q0, info: dict, fixture):
             lift = _stand_deficit(qr, fixture)
             if lift > 0.06:                                         # a drop beyond ~8 cm would not stand
                 continue
-            cands.append((lift + 0.002 * k, dpsi, R, P))
+            cands.append((lift + 0.001 * k, dpsi, R, P))
     for lift0, dpsi, R, P in sorted(cands, key=lambda c: c[0])[:8]:
         for qh in _final_qs(q, P(max(CARRY_Z, z_rel0 + lift0 + 0.06)), R):
             # the arm's configuration (wrist height) depends on the IK branch: re-measure on the real release pose
@@ -1215,6 +1222,32 @@ def plan_tray_stand(q0, info: dict, fixture):
 class TrayStandRun(HoleRun):
     """A bolt -> standing on its head in the tray. Same look / upright handling as the hole skill; the grasp is on
     the shank near the tip (probed toward the tip until the end is found), the placement plan_tray_stand."""
+
+    def start(self, obs, joints) -> bool:
+        from . import perception
+        try:                                  # the survey view: parts already in the tray, to stand clear of
+            fx, fy, fyaw = self.p.fixture
+            c_, s_ = math.cos(fyaw), math.sin(fyaw)
+            self.tray_avoid = []
+            for d in perception.detect_parts(_rgb(obs), joints):
+                dx, dy = d["xy"][0] - fx, d["xy"][1] - fy
+                lx, ly = c_ * dx + s_ * dy, -s_ * dx + c_ * dy
+                if TRAY_INNER_X0 - 0.01 < lx < -0.02 and abs(ly) < 0.12 and math.dist(d["xy"], self.det["xy"]) > 0.03:
+                    self.tray_avoid.append(tuple(d["xy"]))
+            # the policy's own tray slots for the parts it placed before (tray centre -+4 cm along the tray)
+            placed = getattr(self.p, "tray_placed", None)
+            if placed:
+                self.tray_avoid += [tuple(xy) for xy in placed]
+            elif (getattr(self.p, "n_goals", None) or 1) > 1:
+                tx, ty = tray_xy(self.p.fixture)
+                for k in range(getattr(self.p, "placed", 0) or 0):
+                    dy = -0.04 if k % 2 == 0 else 0.04
+                    self.tray_avoid.append((tx - s_ * dy, ty + c_ * dy))
+            if self.tray_avoid:
+                self.say(f"already in the tray: {[[round(v, 3) for v in a] for a in self.tray_avoid]}")
+        except Exception:                     # perception trouble must not stop the skill
+            self.tray_avoid = []
+        return super().start(obs, joints)
 
     def __init__(self, policy, goal: dict):
         super().__init__(policy, {**goal, "seat": None}, trust_seat=False)
@@ -1291,7 +1324,7 @@ class TrayStandRun(HoleRun):
         if c is None or not self.tip_found:
             self._release_and_survey("no shank in the grip; looking again"); return
         set_bolt(info, c[0]); self.bore = c[0]
-        plan = plan_tray_stand(self.p._last_q(), info, self.p.fixture)
+        plan = plan_tray_stand(self.p._last_q(), info, self.p.fixture, getattr(self, "tray_avoid", ()))
         if plan is None:
             self._release_and_survey("no tray placement plan"); return
         from . import perception
@@ -1359,7 +1392,10 @@ class TrayUprightRun(HoleRun):
     def _grasp(self, det, head_flip: bool = False):
         """Lying from the start: hand the detection to the policy's tray pick. Laid down by us: find the head by
         grasping it (the hole skill's head grasp + shank probes), then hand over the centre measured from it."""
-        if getattr(self, "lay_xy", None) is not None and not getattr(self, "measured", False):
+        b = BOLTS.get(self.bore, BOLTS["bore_m24"])
+        partial = det["length"] < 0.75 * (b["length"] + b["head"])
+        if getattr(self, "lay_xy", None) is not None and partial and not getattr(self, "measured", False):
+            # only a piece of the laid bolt is seen: its centre is unknown; find the head by grasping it first
             HoleRun._grasp(self, det, head_flip); return
         self._hand_over(det)
 
