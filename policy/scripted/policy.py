@@ -36,6 +36,7 @@ GRASP_Z_WASHER = -0.054  # a 5 mm washer needs the pads lower (engine test: hold
 GRASP_Z_HIGH = -0.010  # retry height when the fingers were blocked (standing bolt: grasp near its top)
 CARRY_Z = 0.15         # transfers well above the fixture top (-0.072)
 RELEASE_Z = 0.02       # over the tray
+RELEASE_Z_SMALL_WASHER = 0.145
 CLOSE_STEPS, OPEN_STEPS = 10, 6
 HELD = (0.12, 0.92)    # proprio gripper after closing: ~0.07 = closed on nothing, 1.0 = never closed
 SETTLE_STEPS = 3       # let the arm (which lags its command ~1 step) reach the bottom before closing
@@ -312,14 +313,25 @@ class ScriptedTray(Policy):
             self._say(f"vlm hook error: {exc!r}"); self.vlm_plan = False
         return goals
 
-    def _plan_pick(self, joints) -> bool:
+    def _plan_pick(self, joints, rgb=None) -> bool:
         t = self.target
         yaw0 = _tool_yaw(self._last_q())
         x, y = t["xy"]
         axis_yaw = t["axis_yaw"]
+        tray_goal = self.goal if self.goal and self.goal["seat"] == "tray" and self.goal["part"] is t else {}
+        tray_kind = tray_goal.get("kind")
         self.leaning_pick = (t.get("cut", False) and t["hole"] <= 0.05
-                             and t["length"] >= 0.104 and skill_hole.fixture_gap(self.fixture, t["xy"]) < 0.075)
+                             and (t["length"] >= 0.104 or (tray_kind == "bolt" and t["length"] > 0.03))
+                             and skill_hole.fixture_gap(self.fixture, t["xy"]) < 0.075)
+        upright_pick = (tray_kind == "bolt" and not self.leaning_pick and (
+            tray_goal.get("shadow_recovered") or (0.042 < t["length"] < 0.080 and t["hole"] <= 0.05
+                and any(math.dist(t["xy"], xy) < 0.04 for xy in self.missed))))
         if self.leaning_pick:
+            if rgb is not None and t["length"] < 0.075:
+                nearby = [d for d in perception.detect_parts(rgb, joints, near_fixture=True)
+                          if math.dist(d["xy"], t["xy"]) < 0.025 and d["length"] > t["length"]
+                          and not planner._on_fixture(d["xy"], self.fixture)]
+                t = max(nearby, key=lambda d: d["length"], default=t)
             # For a bolt leaning against the fixture, project the head and shank at different heights.
             camera, focal = geom.wrist_camera(joints), geom.focal("wrist")
             ends = np.asarray([t["head_end"], t["tail_end"]])
@@ -328,14 +340,21 @@ class ScriptedTray(Policy):
             tail = geom.to_plane(camera, focal, uv[1:], perception.TABLE_Z + 0.110)[0]
             axis_yaw = math.atan2(tail[1] - head[1], tail[0] - head[0])
             x, y = geom.to_plane(camera, focal, [t["uv"]], perception.TABLE_Z + 0.045)[0, :2]
+        elif upright_pick:
+            x, y = geom.to_plane(geom.wrist_camera(joints), geom.focal("wrist"),
+                                 [t["uv"]], perception.TABLE_Z + 0.034)[0, :2]
         if "hole" in t and t["hole"] > 0.15:      # washer: any heading
             yaw = _near(yaw0, yaw0)
         else:                                      # bolt: fingers across its long axis
             yaw = _near(axis_yaw + math.pi / 2, yaw0)
         R = ik.rot_topdown(yaw)
         z = GRASP_Z_WASHER if t["hole"] > 0.27 or (t["hole"] > 0.03 and t["length"] < 0.08) else GRASP_Z
+        if tray_kind == "washer" and t.get("cut") and t["hole"] <= 0.03:
+            z = GRASP_Z_WASHER
         if self.blocked or self.leaning_pick:      # keep clear of a standing or leaning bolt
             z = GRASP_Z_HIGH
+        elif upright_pick:
+            z = GRASP_Z_HIGH - 0.012
         q = self._last_q()
         a = motion.move_to(q, [x, y, CARRY_Z], R)
         if a is None:
@@ -425,7 +444,10 @@ class ScriptedTray(Policy):
         if (self.n_goals or 1) > 1:             # several parts for the tray: one half each, so they don't stack
             dy = -0.04 if self.placed % 2 == 0 else 0.04
             tx, ty = tx - math.sin(fyaw) * dy, ty + math.cos(fyaw) * dy
-        yaw = _near(fyaw, _tool_yaw(self._last_q()))       # bolt axis along the tray's long side
+        yaw0 = _tool_yaw(self._last_q())
+        small_washer = (self.goal and self.goal["seat"] == "tray" and self.goal["kind"] == "washer"
+                        and planner.footprint(self.target) <= 0.052)
+        yaw = yaw0 if small_washer else _near(fyaw, yaw0)
         R = ik.rot_topdown(yaw)
         q = self._last_q()
         up = motion.cart_path(q, list(geom.gripperframe(q)[:2, 3]) + [CARRY_Z], self.grasp_R)
@@ -436,7 +458,8 @@ class ScriptedTray(Policy):
         if a is None:
             return False
         self._push(a, 0.0)
-        b = motion.cart_path(self._last_q(), [tx, ty, RELEASE_Z], R)
+        release_z = RELEASE_Z_SMALL_WASHER if small_washer else RELEASE_Z
+        b = motion.cart_path(self._last_q(), [tx, ty, release_z], R)
         if b is None:
             return False
         self._push(b, 0.0); self._hold(OPEN_STEPS, 1.0)
@@ -512,6 +535,43 @@ class ScriptedTray(Policy):
             return None
         return {"kind": "bolt", "part": possible[0], "size": 16, "seat": "bore_m16", "seat_from": "evidence",
                 "reacquire": True, "stationary": stationary}
+
+    def _find_unplanned_evidence_part(self, text, obs, joints, dets):
+        """Recover a single clipped / on-edge / shadowed bolt or nut when goal evidence confirms one seat."""
+        ev = self.evidence
+        if ev is None or self.fixture is None:
+            return None
+        remaining = planner._remaining(planner.parse_instruction(text), self.done_goals)
+        if len(remaining) != 1:
+            return None
+        w = remaining[0]
+        if w.kind not in ("bolt", "nut") or w.seat == "tray" or w.select in planner.SIZE_SELECTORS:
+            return None
+        done_seats = {g["seat"] for g in self.done_goals}
+        group = planner.BORES if w.kind == "bolt" else planner.POCKETS
+        filled = [s for s in ev.filled(group) if s not in done_seats]
+        if len(filled) != 1:
+            return None
+        seat = filled[0]
+        if w.size is not None and seat != planner.seat_for(w.kind, w.size):
+            return None
+
+        def candidates(parts):
+            return [d for d in parts
+                    if max(d["length"], d["width"]) >= 0.014
+                    and not planner._on_fixture(d["xy"], self.fixture)
+                    and ev.part_change(d) > planner.MOVED]
+
+        possible = candidates(dets)
+        if not possible:
+            local = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints,
+                                            local=True, near_fixture=True, local_contrast=20)
+            possible = candidates(local)
+        if len(possible) != 1:
+            return None
+        size = int(seat.split("_m")[1])
+        return {"kind": w.kind, "part": possible[0], "size": size, "seat": seat,
+                "seat_from": "evidence", "reacquire": True}
 
     def _pick_target(self, text, dets, joints) -> None:
         self._say(f"survey: {len(dets)} parts; target {None if self.target is None else {k: (round(v, 3) if isinstance(v, float) else v) for k, v in self.target.items() if k in ('xy', 'length', 'width', 'hole')}}")
@@ -704,6 +764,9 @@ class ScriptedTray(Policy):
                 return
             # <<< goal-copy / whole-table hook
             goals = self._vlm_goals(obs, text, dets, goals)            # VLM hook (no-op when Qwen is not loaded)
+            if not goals and planner.shorter_tray_bolt_want(text, self.evidence):
+                local = perception.detect_parts(_rgb(obs["images"]["wrist"]), joints, local=True, local_contrast=20)
+                goals = planner.recover_shorter_tray_bolt(dets, local, self.fixture, self.evidence)
             try:
                 # restack builds a washer-onto-bolt goal from the detections even when the planner has none: not
                 # once that washer is placed (u14: a phantom second washer goal after "1/1 placed")
@@ -719,7 +782,13 @@ class ScriptedTray(Policy):
             if not goals and (missing := self._find_unplanned_small_bolt(text, obs, joints, dets)) is not None:
                 self._say(f"reacquired small bolt at {self._fmt(missing['part'])} for bore_m16")
                 goals = [missing]
-            if not goals and washer_stack and self.placed < 2:
+            if not goals and (missing := self._find_unplanned_evidence_part(text, obs, joints, dets)) is not None:
+                self._say(f"reacquired {missing['kind']} at {self._fmt(missing['part'])} for {missing['seat']}")
+                goals = [missing]
+            need_more = washer_stack and self.placed < 2
+            fixture_missing = (self.placed == 0 and not (self.n_goals and self.placed >= self.n_goals)
+                               and "tray" not in text.replace("nearer the tray", ""))
+            if not goals and (need_more or fixture_missing):
                 if self._try_stack_view(dets):
                     return
             goals = self._goal_copy(goals, dets)                       # goal-copy hook: the planner found nothing
@@ -747,7 +816,7 @@ class ScriptedTray(Policy):
                 self.todo = ["planned"] * len(goals)
                 self.target = goals[0]["part"]
                 self._say(f"survey: {len(dets)} parts; target {self._fmt(self.target)} -> tray")
-                if not self._plan_pick(joints):
+                if not self._plan_pick(joints, _rgb(obs["images"]["wrist"])):
                     self._say("no pick plan; holding"); self.phase = "done"; return
                 self.attempts += 1
                 self.phase = "check"
@@ -777,7 +846,7 @@ class ScriptedTray(Policy):
             if not perception.view_settled(joints, self.look_q, self.placed > 0):
                 self._hold(3); return
             rgb = _rgb(obs["images"]["wrist"])
-            dets = perception.detect_parts(rgb, joints, local=True, local_contrast=20)
+            dets = perception.detect_parts(rgb, joints, local=True, near_fixture=True, local_contrast=20)
             self.measured = self.cands + [d for d in dets if all(math.dist(d["xy"], p["xy"]) > 0.028 for p in self.cands)]
             self._push(motion.joint_path(self._last_q(), perception.SURVEY_Q), 1.0); self._hold(6, 1.0)
             self.phase = "survey"

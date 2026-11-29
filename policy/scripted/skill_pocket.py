@@ -328,6 +328,9 @@ def plan_knock(q0, nut: dict, fixture, travel: float = 0.07):
     to_fix = np.array([fixture[0] - x, fixture[1] - y])
     if d @ to_fix > 0:                                # push away from the fixture
         d, a = -d, a + math.pi
+    nx, ny = x + d[0] * travel, y + d[1] * travel
+    if ny < -0.54 or nx > 0.88 or nx < 0.32:          # never tip a nut into the workspace wall
+        d, a = -d, a + math.pi
     yaw = min((a, a + math.pi, a - math.pi), key=lambda v: abs(_wrap(v - tool_yaw(q0))))   # finger axis along the push
     R = ik.rot_topdown(yaw)
     z = TABLE_Z + height - 0.010 + PAD_DROP           # pads' lower edge 10 mm under its top (lower, an M24 slides)
