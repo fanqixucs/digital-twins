@@ -1,14 +1,19 @@
-# Status (Sat 28 Nov, 23:15)
+# Status (Sun 29 Nov, 01:00)
 
-## Where we are
-- **Best leaderboard score: 26.82** (run #142). Run #158 (`90ad82b`): 26.79. Hidden scores were identical in both (0 / 3.69 / 0 / ~55).
-- **On `main` now (23:15): full-table detection + goal copy** (blind-spot test pack: 22.6 → 84.5 points; parts near the robot 0/4 → 4/4, nut on the +y side 0/4 → 4/4), planner v3 (unusual wording: 33/72 → 70/72 on labelled scenes; the forgotten-nut case from run #158 fixed), Qwen vetoes.
-- **Earlier (23:00):** everything below plus **Qwen3-VL-8B as a backup planner**. Qwen is used when our planner finds no goal or contradicts the goal images; that gets 124/162 exact plans vs 112/162 on our labelled scenes, and is strong on bolt-through-washer and washer-on-bolt. Weights: `digital-twins-rc/scripted` @ `bf74843` (`qwen3-vl-8b-instruct/`, Apache-2.0). GPU smoke test: load ~18 s, worst /act ~11 s per episode (budget 90 s).
-  - Also new: swapped-size bolts (M24 → bore_m30, 0/8 → 6/8 locally), hole/pocket retry variants, a retry bookkeeping fix.
-  - Earlier tonight: washer skills, speed-up, "never give up" retries, swapped-size nuts, planner crash guard.
-- **Submitting needs the new model revision** `bf7484353490a134b9880838c606f4a98070e3ea` (the old `6ca52ec` has no Qwen weights; with it the policy runs without Qwen).
-- **Main track:** camera-based scripted policy (`policy/scripted/`): cameras → planner (+ Qwen backup) → per-seat skills (tray, holes, hex pockets, washers). `manifest.json` → `policy.scripted.policy:ScriptedTray`.
-- **The gap:** hidden 1 and 3 score 0 in every run. In progress: full-table detection (our survey camera can't see the table near the robot), "copy the goal picture" closed loop, planner wording fixes.
+## Where we are (Sun 01:00)
+- **Best: 54.42, run #179** (#14 of 20). Submitted `5076e84` (`emilija/integrate6`) + model `digital-twins-rc/scripted@bf74843` (includes Qwen3-VL-8B).
+  - tray 106.1, fixture 60.9
+  - hidden 39.2 / 3.7 / 77.2 / 58.8
+- **Hidden 2 (stuck at 3.69 in every run)** is most likely "stand the bolt upright in the tray": the policy always laid the bolt down. Our own test packs reproduce the exact partial score.
+- **Next candidate: `emilija/integrate12` @ `4669696`** = `emilija/integrate6` plus:
+  - "stand the bolt upright in the tray" for M16/M24/M30
+  - leaning/standing bolt handling
+  - the teammate's PRs #8-#12, reconciled
+  - washer fixes
+  - planner v3
+  - improved Qwen prompt
+  - Measured on Modal (216 episodes: hidden-style suite, 28 "hunt" task types, blind-spot packs, public tasks; seeds 0-3; protective stops enforced): 144 → 179 successes vs `integrate7`, stops 21 → 6. Pre-submit ALL PASS; GPU smoke test with Qwen passes.
+  - Submit with model revision `bf7484353490a134b9880838c606f4a98070e3ea`.
 
 ## Plan: tonight → Sun morning (submissions close Sun 12:30)
 **Tonight**
