@@ -834,8 +834,8 @@ class HoleRun:
             t = orient_by(t, self.head_dir)
         self.say(f"laid bolt found close up at {[round(v, 3) for v in t['xy']]} (len {t['length']:.3f}, "
                  f"head {math.degrees(t['head_yaw']):.0f} deg)")
-        if len(near) == 1:
-            self._refine_bore(t)
+        if sum(1 for d in dets if bolt_like(d, self.bore) and math.dist(d["xy"], self.lay_xy) < 0.14) == 1:
+            self._refine_bore(t)                 # a unique candidate: its close-up length may name a bigger bore
         self.det = t
         self._grasp(t)
 
